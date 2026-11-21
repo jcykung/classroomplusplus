@@ -900,6 +900,10 @@ new MutationObserver(() => {
 
     const tallPost = list3.children[0];
     const tallBox = tallPost.querySelector('.cpp-move-controls');
+    // The overlay sits beside whatever is on screen. Keep the page still and the
+    // post in view: an off-screen post is not a case a user can be in.
+    tallPost.scrollIntoView({ block: 'center' });
+    await wait(150);
     const tallRect = tallPost.getBoundingClientRect();
     tallPost.dispatchEvent(new PointerEvent('pointerenter', {
       clientX: tallRect.left + 20,

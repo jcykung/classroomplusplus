@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Classwork - many posts fixture</title>
+<link rel="stylesheet" href="../src/content.css">
+<style>
+  body { font-family: Arial, sans-serif; margin: 0; padding: 0; }
+  main { max-width: 720px; margin: 0 auto; }
+  .posts { display: flex; flex-direction: column; row-gap: 8px; margin: 0 0 8px; }
+  .post { height: 60px; background: #f1f3f4; border-radius: 8px; }
+  .post a { display: block; line-height: 60px; padding: 0 12px; color: #1a73e8; }
+  h2 { font-size: 16px; margin: 24px 0 8px; }
+  /* The mock "View more" host keeps its height: Google's own removal of the
+     button is not what this fixture is measuring, and a collapsing host would
+     make Chrome's scroll anchoring compensate for it. */
+  .view-more-host { height: 24px; }
+  #results { white-space: pre-wrap; font-family: monospace; padding: 16px; font-size: 14px; }
+</style>
+</head>
+<body>
+<div role="main" id="main"></div>
+<div id="results">PENDING</div>
+
+<script>
+// A class with lots of posts: 12 topics x 50 posts. Each topic starts with 10
+// posts and needs eight native batches. The last topic answers slowly, like the
+// one deep topic that used to hold up every other topic's next batch.
+const TOPICS = 12;
+const TOTAL = 50;
+const INITIAL = 10;
+const BATCH = 5;
+const BASE_LATENCY = 80;
+const SLOW_LATENCY = 320;
+const completed = [];
+let viewMoreClicks = 0;
+
+function buildPost(topic, index) {
+  const post = document.createElement('div');
+  post.className = 'post';
+  post.setAttribute('role', 'listitem');
+  const link = document.createElement('a');
+  link.href = `/w/NTIzX2lk/a/item_${topic}_${index}/details`;
+  link.textContent = `Topic ${topic + 1}, post ${index + 1}`;
+  post.appendChild(link);
+  return post;
+}
+
+function addBatch(topic, list, host) {
+  const from = list.children.length;
+  if (from >= TOTAL) {
+    completed[topic] = performance.now();
+    return;
+  }
+  setTimeout(() => {
+    for (let i = from; i < Math.min(from + BATCH, TOTAL); i++) {
+      list.appendChild(buildPost(topic, i));
+    }
+    // Classroom reveals the fetched posts and the browser follows them. The
+    // extension has to put the page back where the user was.
+    list.scrollIntoView({ block: 'nearest' });
+    if (list.children.length >= TOTAL) {
+      completed[topic] = performance.now();
+      return;
+    }
+    addButton(topic, list, host);
+  }, BASE_LATENCY + (topic === TOPICS - 1 ? SLOW_LATENCY : 0));
+}
+
+function addButton(topic, list, host) {
+  const btn = document.createElement('button');
+  btn.setAttribute('jsname', 't6Kl7b');
+  btn.setAttribute('aria-label', 'View more posts');
+  btn.textContent = 'View more';
+  btn.addEventListener('click', () => {
+    viewMoreClicks++;
+    btn.remove();
+    addBatch(topic, list, host);
+  }, { once: true });
+  host.appendChild(btn);
+}
+
+(function build() {
+  const main = document.getElementById('main');
+  for (let t = 0; t < TOPICS; t++) {
+    const section = document.createElement('section');
+    section.setAttribute('data-topic-id', `77700000${t}`);
+    const h2 = document.createElement('h2');
+    h2.textContent = `Topic ${t + 1} (50 posts)`;
+    const list = document.createElement('div');
+    list.className = 'posts';
+    list.id = `list-${t}`;
+    list.setAttribute('role', 'list');
+    for (let i = 0; i < INITIAL; i++) list.appendChild(buildPost(t, i));
+    const host = document.createElement('div');
+    host.className = 'view-more-host';
+    section.appendChild(h2);
+    section.appendChild(list);
+    section.appendChild(host);
+    main.appendChild(section);
+    addButton(t, list, host);
+  }
+})();
+</script>
+<script src="../src/content.js"></script>
+<script>
+(function () {
+  const lines = [];
+  const ok = (name, cond, detail) =>
+    lines.push(`${cond ? 'PASS' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`);
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const waitFor = async (cond, timeout = 15000) => {
+    const start = Date.now();
+    while (Date.now() - start < timeout) {
+      if (cond()) return true;
+      await wait(50);
+    }
+    return cond();
+  };
+
+  const api = window.__classroomPlusPlus;
+  const lists = () => Array.from({ length: TOPICS }, (_, i) => document.getElementById(`list-${i}`));
+  const scrollTrace = [];
+  let first = null;
+
+  // The tab is switched away from and back during the test.
+  let visibility = 'visible';
+  Object.defineProperty(document, 'visibilityState', {
+    configurable: true,
+    get: () => visibility,
+  });
+  const setVisibility = (value) => {
+    visibility = value;
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+
+  /**
+   * Runs right after Classroom++'s own init (both listen for DOMContentLoaded,
+   * and its listener was registered first): the windows are on the page and no
+   * batch has been fetched yet.
+   */
+  function snapshot() {
+    const list0 = document.getElementById('list-0');
+    first = {
+      windowed: list0.classList.contains('cpp-scroll-window'),
+      posts: list0.children.length,
+      scrollY: window.scrollY,
+      windowHeight: list0.clientHeight,
+      sections: Array.from(document.querySelectorAll('section[data-topic-id]'))
+        .map((s) => s.getBoundingClientRect().height),
+    };
+    scrollTrace.push(`doc0=${document.documentElement.scrollHeight}`);
+    // The user had already scrolled before the background load began.
+    window.scrollTo(0, 600);
+    scrollTrace.push(`set=${window.scrollY}`);
+  }
+
+  async function run() {
+    ok('test hook exposed', !!api);
+
+    // 1. The page is usable before any post is fetched.
+    ok('a topic is windowed before any batch is fetched',
+      first.windowed && first.posts === INITIAL,
+      `windowed=${first.windowed} posts=${first.posts}`);
+    ok('the window shows 5 posts worth of height',
+      first.windowHeight > 250 && first.windowHeight < 400,
+      `height=${first.windowHeight}`);
+    ok('the page is not scrolled on load', first.scrollY === 0, `scrollY=${first.scrollY}`);
+
+    // 2. Loading is a small pill, not a modal over the page.
+    await wait(150);
+    const pill = document.querySelector('.cpp-loading-overlay');
+    const pillBox = pill && pill.getBoundingClientRect();
+    ok('loading shows as a small status pill, not a modal',
+      !!pillBox && pillBox.width < window.innerWidth * 0.6 && pillBox.height < window.innerHeight * 0.4,
+      pillBox ? `${pillBox.width.toFixed(0)}x${pillBox.height.toFixed(0)} of ${innerWidth}x${innerHeight}` : 'no pill');
+    ok('the status pill never blocks the page',
+      !!pill && getComputedStyle(pill).pointerEvents === 'none');
+
+    // 3. Loading must not move the page, even though Classroom's own handler
+    // scrolls to each topic it fetches.
+    await wait(400);
+    ok('loading does not scroll the page to the topics it fetches',
+      Math.abs(window.scrollY - 600) < 4, `scrollY=${window.scrollY} ${scrollTrace.join(' ')}`);
+
+    // 3b. Switching tabs pauses the fetching, and the partial topic says so.
+    const clicksAtHide = viewMoreClicks;
+    setVisibility('hidden');
+    // The user scrolls inside the slow last topic while it is still loading.
+    // Loading it to the end must still land on its newest post.
+    await wait(350);
+    lists()[TOPICS - 1].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    await wait(250);
+    ok('no new batch is started while the tab is hidden',
+      viewMoreClicks === clicksAtHide, `clicks ${clicksAtHide} -> ${viewMoreClicks}`);
+    const pendingRow = document.querySelector('.cpp-ui.cpp-pending');
+    const pendingNote = pendingRow && pendingRow.querySelector('.cpp-loading-note');
+    ok('a part-loaded topic says it is still loading',
+      !!pendingNote && getComputedStyle(pendingNote).display !== 'none',
+      pendingNote ? `note="${pendingNote.textContent}"` : 'no note');
+    setVisibility('visible');
+
+    const loadedAll = await waitFor(() => lists().every((l) => l.children.length === TOTAL));
+    scrollTrace.push(`loaded=${window.scrollY}`);
+    // The last worker may still be deciding a topic is complete; its timing entry
+    // is written when it returns.
+    await waitFor(() => api.getLoadStats().topics.length === TOPICS, 3000);
+    ok('every post of every topic is loaded', loadedAll,
+      lists().map((l) => l.children.length).join(','));
+    ok('no View more button is left behind', !document.querySelector('[jsname="t6Kl7b"]'));
+    const sectionNow = Array.from(document.querySelectorAll('section[data-topic-id]'))
+      .map((s) => s.getBoundingClientRect().height);
+    const resized = sectionNow
+      .map((h, i) => `${i}:${Math.round(first.sections[i])}->${Math.round(h)}`)
+      .filter((pair) => {
+        const [a, b] = pair.split(':')[1].split('->').map(Number);
+        return Math.abs(a - b) > 0.5;
+      });
+    ok('the page stays where the user scrolled',
+      Math.abs(window.scrollY - 600) < 4,
+      `scrollY=${window.scrollY} ${scrollTrace.join(' ')} doc=${document.documentElement.scrollHeight} resized=${resized.join(',') || 'none'}`);
+    ok('the loading note is gone once every topic is complete',
+      document.querySelectorAll('.cpp-ui.cpp-pending').length === 0,
+      `${document.querySelectorAll('.cpp-ui.cpp-pending').length} still pending`);
+
+    // 3c. A finished topic shows its own newest post in the middle of the
+    // scroll area - both an untouched one and one the user scrolled while the
+    // posts behind "View more" were still arriving.
+    await wait(900);
+    const centreOf = (list) => {
+      const items = Array.from(list.children);
+      const topItem = items[Math.max(0, items.length - 3)];
+      const maxScroll = list.scrollHeight - list.clientHeight;
+      return { got: list.scrollTop, want: Math.min(topItem.offsetTop, maxScroll) };
+    };
+    for (const [index, label] of [[0, 'an untouched topic'], [TOPICS - 1, 'a topic the user scrolled mid-load']]) {
+      const centre = centreOf(lists()[index]);
+      ok(`${label} shows its newest post in the middle once loading finishes`,
+        Math.abs(centre.got - centre.want) <= 3,
+        `scrollTop=${Math.round(centre.got)} want=${Math.round(centre.want)}`);
+    }
+
+    // 4. Topics near the viewport are served first: the slow last topic cannot
+    // hold the first one back the way a global round did.
+    ok('the first topic finished before the slow last topic',
+      completed[0] < completed[TOPICS - 1],
+      `first=${Math.round(completed[0])} last=${Math.round(completed[TOPICS - 1])}`);
+
+    const stats = api.getLoadStats();
+    ok('load timing is reported per topic', stats.topics.length === TOPICS,
+      `${stats.topics.length} topic(s)`);
+    ok('every topic was fetched in its own batches',
+      stats.totals.length === TOPICS && stats.totals.every((t) => t.batches === 8),
+      stats.totals.map((t) => t.batches).join(','));
+    ok('the first window is on the page almost immediately',
+      stats.firstWindowAt > 0 && stats.firstWindowAt < 1000,
+      `${Math.round(stats.firstWindowAt)}ms since page start`);
+    ok('the pipeline did not rescan the page once per batch',
+      stats.scans < 20, `${stats.scans} scan(s) for ${stats.batches} batch(es)`);
+
+    // DevTools' default console runs in the page's world; the mirror has to
+    // carry the same numbers there.
+    document.dispatchEvent(new Event('cpp-load-stats'));
+    let mirrored = null;
+    try {
+      mirrored = JSON.parse(document.documentElement.dataset.cppLoadStats);
+    } catch (_) {}
+    ok('load timing is readable from the page console',
+      !!mirrored && mirrored.statsVersion === 2 &&
+        mirrored.topics.length === TOPICS && mirrored.batches === stats.batches,
+      mirrored
+        ? `statsVersion=${mirrored.statsVersion} ${mirrored.topics.length} topic(s), ${mirrored.batches} batch(es)`
+        : 'no mirror');
+
+    ok('every run is kept in the history with the session totals',
+      !!mirrored && mirrored.runs.length >= 1 && mirrored.runs[0].topics === TOPICS &&
+        mirrored.totals.length === TOPICS && mirrored.totals.every((t) => t.batches === 8),
+      mirrored
+        ? `runs=${mirrored.runs.length} totals=${mirrored.totals.length}`
+        : 'no mirror');
+
+    const failed = lines.filter((l) => l.startsWith('FAIL')).length;
+    lines.push(failed === 0 ? 'ALL TESTS PASSED' : `${failed} TEST(S) FAILED`);
+    document.getElementById('results').textContent = lines.join('\n');
+  }
+
+  function start() {
+    snapshot();
+    run();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', start, { once: true });
+  } else {
+    start();
+  }
+})();
+</script>
+</body>
+</html>

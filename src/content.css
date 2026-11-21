@@ -46,8 +46,22 @@
 
 .cpp-ui.cpp-controls {
   display: flex;
+  align-items: center;
   justify-content: center;
+  gap: 10px;
   margin: 8px 0 16px;
+}
+
+/* A topic that still has posts behind Google's "View more" says so, so a
+ * part-loaded topic never looks like its last post was deleted. */
+.cpp-loading-note {
+  display: none;
+  font-size: 12px;
+  color: #5f6368;
+}
+
+.cpp-ui.cpp-pending .cpp-loading-note {
+  display: inline;
 }
 
 .cpp-toggle {
@@ -155,19 +169,23 @@
 
 /* ── Loading overlay ────────────────────────────────────────────────────── */
 
+/* A small status pill, never a modal: the Classwork page stays fully visible
+ * and usable underneath while the remaining posts stream in. */
 .cpp-loading-overlay {
   position: fixed;
-  inset: 0;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
   z-index: 99998;
-  /* Frosted-glass backdrop — dims page flash without totally obscuring it */
-  background: rgba(248, 249, 250, 0.82);
-  backdrop-filter: blur(3px);
-  -webkit-backdrop-filter: blur(3px);
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 16px;
+  gap: 8px;
+  max-width: min(340px, 80vw);
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 1px 3px rgb(60 64 67 / 0.3), 0 4px 8px rgb(60 64 67 / 0.15);
   /* Fade in quickly, fade out gently */
   opacity: 0;
   transition: opacity 0.18s ease;
@@ -212,7 +230,7 @@
 
 /* Progress track */
 .cpp-loading-track {
-  width: min(340px, 72vw);
+  width: min(312px, 64vw);
   height: 5px;
   background: #e8eaed;
   border-radius: 1e5px;

@@ -41,10 +41,13 @@ end-of-term review.
 CLASSWORK LAYOUT
 • Each topic becomes its own scroll area that shows 5 posts at a time, so long topics no
   longer stretch the whole page.
-• Every post is loaded up front — Classroom's hidden "View more" batches are fetched for
-  you — and the newest published post is centred so the drafts you are about to post sit
-  right next to it. This loading belongs to the scroll areas: turn them off and Classwork
-  keeps Google's own truncated lists, with each topic still behind "View more".
+• The 5-post windows appear immediately and the rest of each topic's posts stream in behind
+  them — Classroom's hidden "View more" batches are fetched for you, nearest topic first —
+  so the page is usable at once and no topic waits on another. The newest published post is
+  still centred, with the drafts you are about to post right next to it, and loading shows as
+  a small status pill rather than a modal. This loading belongs to the scroll areas: turn
+  them off and Classwork keeps Google's own truncated lists, with each topic still behind
+  "View more".
 • "View all" / "View fewer" expands a topic in place.
 • A "Reverse order" button next to Classroom's own "Collapse all" flips the order of posts
   in every topic.

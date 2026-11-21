@@ -2,9 +2,11 @@
  * Classroom++ — content script.
  *
  * On Google Classroom's Classwork page:
- * 1. Loads every post of every Topic up front (clicking Google's "View more"
- *    until the topic is complete), then limits the visible posts to 5.
- *    (User can click "View all" to expand to show all posts in the Topic).
+ * 1. Shows each Topic's 5-post scroll window straight away, then loads the
+ *    remaining posts in the background (clicking Google's "View more"): topics
+ *    near the viewport first, with one pipeline per topic. Nothing waits for
+ *    the load, the page is never dimmed or scrolled for you, and every post
+ *    ends up scrollable. (User can click "View all" to show every post now).
  * 2. Each Topic section is scrollable through all posts. Expanding a post
  *    grows the scroll window by the same amount, so the whole post stays
  *    visible while it is being edited.
@@ -343,6 +345,8 @@
   const EXPANSION_WAIT_TIMEOUT = 3500;
 
   let setupActive = false;
+  /** Topics on screen that are fetching right now: keeps the status pill up. */
+  const loadingOnScreen = new Set();
   let setupStartedAt = 0;
   let setupFinishTimer = 0;
   let setupHardTimer = 0;
@@ -420,8 +424,9 @@
 
     const timedOut = Date.now() - setupStartedAt > SETUP_MAX_MS;
 
-    // Give the scan + scroll alignment a moment to settle.
-    if (!timedOut && (isExpanding || scanTimer || pendingLayoutSettles > 0)) {
+    // Give the scan + scroll alignment a moment to settle. Off-screen loading
+    // never holds the pill open: only work the user can actually see does.
+    if (!timedOut && (scanTimer || pendingLayoutSettles > 0 || loadingOnScreen.size > 0)) {
       noteSetupActivity();
       return;
     }
@@ -431,9 +436,10 @@
 
   function forceFinishSetup() {
     if (!setupActive) return;
-    // Bulk-loading a big topic can take longer than the hard cap; keep the bar
-    // alive while batches are still arriving (with an absolute overall limit).
-    if (isExpanding && Date.now() - setupStartedAt < SETUP_ABSOLUTE_MAX_MS) {
+    // A topic on screen can take longer than the hard cap on a school network;
+    // keep the (non-blocking) pill alive while its batches arrive, with an
+    // absolute overall limit. Background topics never hold it open.
+    if (loadingOnScreen.size > 0 && Date.now() - setupStartedAt < SETUP_ABSOLUTE_MAX_MS) {
       clearTimeout(setupHardTimer);
       setupHardTimer = window.setTimeout(forceFinishSetup, SETUP_MAX_MS);
       noteSetupActivity();
@@ -933,6 +939,13 @@
       button.appendChild(iconWrap.firstElementChild);
 
       ui.appendChild(button);
+
+      // Shown only while this topic still has posts behind "View more".
+      const note = document.createElement('span');
+      note.className = 'cpp-loading-note';
+      note.textContent = 'Loading more posts…';
+      ui.appendChild(note);
+
       st.ui = ui;
       st.button = button;
     }
@@ -953,6 +966,10 @@
       'aria-label',
       st.expanded ? 'View fewer posts' : `View all ${st.itemCount} posts`
     );
+
+    // A topic whose posts are still being fetched says so, so a part-loaded
+    // topic never looks like its newest posts were deleted.
+    ui.classList.toggle('cpp-pending', !!findViewMoreForContainer(container));
   }
 
   /**
@@ -1027,13 +1044,15 @@
     activeContainers.delete(container);
   }
 
-  function applyWindow(container, items) {
+  function applyWindow(container, items, align = true) {
     const rect = container.getBoundingClientRect();
     let st = stateByContainer.get(container);
     if (!st) {
       st = {
         expanded: false,
         centered: false,
+        /** Set once the user scrolls, clicks or types in this topic. */
+        userTouched: false,
         items: [],
         ui: null,
         button: null,
@@ -1090,6 +1109,7 @@
     }
 
     container.classList.add(CLASS.window);
+    if (!loadStats.firstWindowAt) loadStats.firstWindowAt = performance.now();
     container.classList.toggle(CLASS.expanded, st.expanded);
     container.style.setProperty(VARS.height, `${Math.round(st.windowHeight)}px`);
 
@@ -1097,6 +1117,7 @@
     // the same amount so the whole post stays visible.
     observeWindowHeights(container, st, items);
     watchInlineExpansion(container);
+    watchUserInteraction(container);
     syncWindowHeight(container);
 
     // Hide this topic's native View more; the bulk loader handles it.
@@ -1115,7 +1136,10 @@
 
     if (st.expanded) return;
 
-    if (!st.centered || countChanged) {
+    // Finishing a topic always lands on its newest post, whichever position
+    // the part-loaded list had: the user's, or one left by scroll anchoring as
+    // batches landed. Only a mid-load refresh (align === false) keeps place.
+    if (!st.centered || (countChanged && align !== false)) {
       alignLatestPostToMiddle(container, items, latestIndex, isReversed);
       st.centered = true;
     } else if (container.scrollTop !== previousScroll) {
@@ -1177,6 +1201,32 @@
       },
       true
     );
+  }
+
+  /**
+   * Notice the user taking a topic over. A topic they have scrolled, clicked or
+   * typed in keeps its position when more posts arrive; the ones they have not
+   * touched are scrolled to the true newest post once their load completes.
+   */
+  function watchUserInteraction(container) {
+    if (container._cppUserWatch) return;
+    container._cppUserWatch = true;
+
+    const mark = () => {
+      // Our own alignment scrolls are not the user taking over.
+      if (Date.now() < (container._cppIgnoreScrollUntil || 0)) return;
+      const st = stateByContainer.get(container);
+      if (st) st.userTouched = true;
+    };
+
+    container.addEventListener('pointerdown', mark, true);
+    container.addEventListener('wheel', mark, { capture: true, passive: true });
+    container.addEventListener('touchstart', mark, { capture: true, passive: true });
+    container.addEventListener('keydown', mark, true);
+    // No 'scroll' listener: Chrome's scroll anchoring and our own alignment
+    // both fire it while a topic loads, which used to look like the user
+    // taking the topic over. Real gestures (pointer, wheel, touch, key) above
+    // still count.
   }
 
   function scheduleWindowHeightSync(container) {
@@ -2387,6 +2437,8 @@
     for (const container of activeContainers) {
       const st = stateByContainer.get(container);
       if (!st || !st.items || st.expanded) continue;
+      // Never move a topic the user has taken over.
+      if (st.userTouched) continue;
       if (!force && st.centered) continue;
       const latestIdx = findLatestPostIndex(st.items);
       alignLatestPostToMiddle(container, st.items, latestIdx, isReversed);
@@ -2693,51 +2745,443 @@
     return main.querySelectorAll('[data-stream-item-id], [role="listitem"]').length;
   }
 
+  // ── Loading one topic at a time ──────────────────────────────────────────
+
+  /** How many topics may have a native batch in flight at once. */
+  const MAX_PARALLEL_TOPICS = 4;
+
   /**
-   * Wait until a View more click actually adds posts. Resolves immediately on
-   * the DOM mutation that appends the response and removes the clicked buttons,
-   * instead of always sleeping for a fixed 500 ms. When Google leaves a button
-   * connected, a short settle delay still protects parallel batch responses.
+   * What the last load run did. A minute of loading used to be invisible; this
+   * makes it measurable from the console (`__classroomPlusPlus.getLoadStats()`)
+   * and from `diagnose()` on a real class.
    */
-  function waitForExpansionProgress(previousCount, clickedButtons) {
+  const loadStats = {
+    /** When this script started, i.e. roughly page load. */
+    sessionStartAt: performance.now(),
+    /** performance.now() when the last run started, and when its last batch landed. */
+    startedAt: 0,
+    finishedAt: 0,
+    batches: 0,
+    topics: [],
+    /** Full scans, and the time they spent reading layout. */
+    scans: 0,
+    scanMs: 0,
+    /** When the first 5-post window appeared, relative to page load. */
+    firstWindowAt: 0,
+    /**
+     * Every load run of this page. A later single-topic refetch must not hide
+     * the big initial load, which is the one worth measuring.
+     */
+    runs: [],
+    /** Totals per topic id across the whole session. */
+    totals: new Map(),
+  };
+
+  /** A plain snapshot of the timings above, safe to serialise. */
+  function loadStatsSnapshot() {
+    return {
+      /** Bumped when the instrumentation changes, so a stale script is obvious. */
+      statsVersion: 2,
+      sessionStartAt: Math.round(loadStats.sessionStartAt),
+      startedAt: Math.round(loadStats.startedAt),
+      finishedAt: Math.round(loadStats.finishedAt),
+      batches: loadStats.batches,
+      scans: loadStats.scans,
+      scanMs: Math.round(loadStats.scanMs),
+      firstWindowAt: Math.round(loadStats.firstWindowAt),
+      // The last run: the shape the first version of this hook reported.
+      topics: loadStats.topics.map((topic) => ({ ...topic })),
+      // Every run, and per-topic totals for the whole page session.
+      runs: loadStats.runs.map((run) => ({ ...run })),
+      totals: Array.from(loadStats.totals.values()).map((total) => ({ ...total })),
+    };
+  }
+
+  /**
+   * A content script runs in its own world, so DevTools' default (page) console
+   * cannot see `window.__classroomPlusPlus`. Mirror the timing into an attribute
+   * so it can be read from either console:
+   *
+   *   document.dispatchEvent(new Event('cpp-load-stats'));
+   *   JSON.parse(document.documentElement.dataset.cppLoadStats)
+   */
+  function publishLoadStats() {
+    try {
+      document.documentElement.dataset.cppLoadStats = JSON.stringify(loadStatsSnapshot());
+    } catch (_) {
+      // A page that forbids the attribute is not worth failing a load over.
+    }
+  }
+
+  // Publish as soon as the script runs: the attribute then exists before the
+  // first scan, and its statsVersion proves which build is actually running.
+  publishLoadStats();
+
+  let groupKeySeq = 0;
+
+  /**
+   * The post list a native "View more" button belongs to.
+   *
+   * Classroom puts the button inside the topic section, after the list, so the
+   * topic's own list is the one that grows. Markup with no topic wrapper falls
+   * back to the nearest preceding list.
+   */
+  function listForViewMoreButton(btn) {
+    const topicNode = btn.closest('[data-topic-id]');
+    if (topicNode) {
+      for (const list of topicNode.querySelectorAll('ol, [role="list"]')) {
+        if (list.closest(SKIP_ANCESTOR_SELECTOR) || list.getAttribute('role') === 'menu') continue;
+        if (list.children.length) return list;
+      }
+    }
+    for (let node = btn.previousElementSibling; node; node = node.previousElementSibling) {
+      if (node.matches && node.matches('ol, [role="list"]') && node.children.length) return node;
+    }
+    const parent = btn.parentElement;
+    if (parent && parent !== document.body) {
+      for (const list of parent.querySelectorAll('ol, [role="list"]')) {
+        if (list.closest(SKIP_ANCESTOR_SELECTOR) || !list.children.length) continue;
+        return list;
+      }
+    }
+    return null;
+  }
+
+  /** A stable key for one topic's pipeline (no data-topic-id required). */
+  function viewMoreGroupKey(btn, list) {
+    const topicNode = btn.closest('[data-topic-id]');
+    const topicId = topicNode ? topicNode.getAttribute('data-topic-id') : '';
+    if (topicId) return `topic:${topicId}`;
+    if (list) {
+      if (!list._cppGroupKey) list._cppGroupKey = `list:${++groupKeySeq}`;
+      return list._cppGroupKey;
+    }
+    if (!btn._cppGroupKey) btn._cppGroupKey = `button:${++groupKeySeq}`;
+    return btn._cppGroupKey;
+  }
+
+  /** One topic that still holds posts behind Google's "View more". */
+  function truncatedTopicEntry(btn) {
+    const list = listForViewMoreButton(btn);
+    const topicNode = btn.closest('[data-topic-id]');
+    return {
+      key: viewMoreGroupKey(btn, list),
+      list,
+      topicNode,
+      btn,
+    };
+  }
+
+  /** Posts this topic currently has on screen, used to spot a new batch. */
+  function topicPostCount(entry) {
+    if (entry.list && entry.list.isConnected) return entry.list.children.length;
+    if (entry.topicNode && entry.topicNode.isConnected) return countTopicPosts(entry.topicNode);
+    return currentPostCount();
+  }
+
+  /**
+   * Resolve when this topic's own click adds posts. Only this topic is watched,
+   * so four topics can load at once without one slow batch holding up the rest.
+   */
+  function waitForTopicBatch(entry, before) {
     return new Promise((resolve) => {
       let settled = false;
-      let sawProgress = false;
-      let settleTimer = 0;
+      let observer = null;
+      let poll = 0;
+      let timeout = 0;
 
-      const finish = () => {
+      const finish = (grew) => {
         if (settled) return;
         settled = true;
-        observer.disconnect();
+        if (observer) observer.disconnect();
+        clearInterval(poll);
         clearTimeout(timeout);
-        clearTimeout(settleTimer);
-        resolve();
+        resolve(grew);
       };
 
       const check = () => {
         if (settled) return;
-
-        if (currentPostCount() > previousCount) sawProgress = true;
-
-        const allButtonsDone = clickedButtons.every((btn) => !btn.isConnected);
-        if (sawProgress && allButtonsDone) {
-          finish();
-          return;
-        }
-
-        // Some responses may arrive a little later than the first one. Give
-        // them a short grace period when the button remains in the DOM.
-        if (sawProgress) {
-          clearTimeout(settleTimer);
-          settleTimer = setTimeout(finish, 500);
-        }
+        if (topicPostCount(entry) > before) finish(true);
       };
 
-      const observer = new MutationObserver(check);
-      const timeout = setTimeout(finish, EXPANSION_WAIT_TIMEOUT);
-      observer.observe(document.body || document.documentElement, { childList: true, subtree: true });
+      const target = entry.list || entry.topicNode;
+      if (target && target.isConnected) {
+        observer = new MutationObserver(check);
+        observer.observe(target, { childList: true, subtree: true });
+      }
+      // Polling covers a response that replaces the list (fixtures, re-renders)
+      // and anything a scoped observer would miss.
+      poll = setInterval(check, 100);
+      timeout = setTimeout(() => finish(topicPostCount(entry) > before), EXPANSION_WAIT_TIMEOUT);
       check();
     });
+  }
+
+  /** The topic's native button, refetched after each batch replaced it. */
+  function nextViewMoreFor(entry) {
+    if (entry.list && entry.list.isConnected) {
+      const btn = findViewMoreForContainer(entry.list);
+      if (btn) return btn;
+    }
+    if (entry.topicNode && entry.topicNode.isConnected) {
+      for (const btn of entry.topicNode.querySelectorAll('button, [role="button"]')) {
+        if (btn.dataset.cppClicked || !isViewMoreButton(btn)) continue;
+        const attempts = expansionAttemptsByTopic.get(entry.key) || 0;
+        if (attempts < MAX_EXPANSION_ATTEMPTS) return btn;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Google usually renders the next batch's button with the posts, but on a
+   * slow response it can appear a beat later. Waiting for it is what tells a
+   * finished topic apart from a paused one: 300 ms was too eager and marked a
+   * topic complete with posts still waiting behind "View more".
+   */
+  function waitForNextButton(entry, timeout = 600) {
+    if (nextViewMoreFor(entry)) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      const started = Date.now();
+      const tick = () => {
+        if (nextViewMoreFor(entry)) return resolve(true);
+        if (Date.now() - started >= timeout) return resolve(false);
+        window.setTimeout(tick, 50);
+      };
+      window.setTimeout(tick, 50);
+    });
+  }
+
+  /** How far a topic is from what the user is looking at; on screen is 0. */
+  function topicDistance(entry) {
+    const node = entry.topicNode || entry.list || entry.btn;
+    if (!node || !node.isConnected) return Number.MAX_SAFE_INTEGER;
+    const rect = node.getBoundingClientRect();
+    if (!rect.width && !rect.height) return Number.MAX_SAFE_INTEGER - 1;
+    if (rect.bottom < 0) return -rect.bottom;
+    if (rect.top > window.innerHeight) return rect.top - window.innerHeight;
+    return 0;
+  }
+
+  /** Re-apply the 5-post window to the topic that just gained posts. */
+  function refreshLoadedTopic(entry, complete) {
+    const list = entry.list;
+    if (!list || !list.isConnected) return;
+    if (!stateByContainer.has(list)) return;
+    const items = Array.from(list.children).filter((child) => !child.classList.contains(CLASS.ui));
+    if (!items.length) return;
+    // Mid-load the window keeps its place; the single alignment to the true
+    // newest post happens once the topic's own last batch has arrived.
+    const st = stateByContainer.get(list);
+    if (complete && st) {
+      // The topic is finished, so past scrolling no longer protects a
+      // part-loaded position: the completion alignment must land on the newest
+      // post. Anything the user does from here on is respected again by the
+      // late re-centre below.
+      st.centered = false;
+      st.userTouched = false;
+    }
+    applyWindow(list, items, complete);
+    if (complete) settleOnLatestPost(list);
+  }
+
+  /**
+   * Google can re-render a topic's list a moment after its last batch arrives,
+   * which drops the scroll window back to its start. Centre the newest post
+   * again once that layout has settled — but never over the user: if they
+   * scroll or click the topic after it finished, their position wins.
+   */
+  function settleOnLatestPost(container) {
+    const recentre = () => {
+      const st = stateByContainer.get(container);
+      if (!st || st.expanded || st.userTouched || !container.isConnected) return;
+      const items = Array.from(container.children).filter(
+        (child) => !child.classList.contains(CLASS.ui)
+      );
+      if (!items.length) return;
+      alignLatestPostToMiddle(container, items, findLatestPostIndex(items), isReversed);
+      st.centered = true;
+    };
+    window.setTimeout(recentre, 700);
+    window.setTimeout(recentre, 1600);
+  }
+
+  /**
+   * Clicking Google's button can make its handler focus or reveal the new
+   * posts, and the browser then scrolls the page to them. Loading must never
+   * move the page, so the position is put back after each such click. A real
+   * scroll from the user (a trusted event) cancels the guard for that batch.
+   */
+  function keepPageStill(top) {
+    let released = false;
+    let userMoved = false;
+
+    const mark = (event) => {
+      // Our own synthetic pointer events are not the user scrolling.
+      if (event && event.isTrusted === false) return;
+      userMoved = true;
+    };
+    const options = { capture: true, passive: true };
+    window.addEventListener('wheel', mark, options);
+    window.addEventListener('touchstart', mark, options);
+    window.addEventListener('keydown', mark, true);
+    window.addEventListener('pointerdown', mark, true);
+
+    // Chrome's own scroll anchoring moves the page by a few pixels to keep the
+    // visible posts steady when something above them changes height. Leave that
+    // alone; only a real jump is undone.
+    const JUMP_PX = 80;
+    const restore = () => {
+      if (released || userMoved) return;
+      if (Math.abs(window.scrollY - top) > JUMP_PX) {
+        window.scrollTo({ top, behavior: 'instant' });
+      }
+    };
+
+    requestAnimationFrame(restore);
+    window.setTimeout(restore, 60);
+    window.setTimeout(restore, 250);
+
+    return {
+      restore,
+      release() {
+        released = true;
+        window.removeEventListener('wheel', mark, options);
+        window.removeEventListener('touchstart', mark, options);
+        window.removeEventListener('keydown', mark, true);
+        window.removeEventListener('pointerdown', mark, true);
+      },
+    };
+  }
+
+  /**
+   * Load one topic to the end. The next batch is clicked as soon as this
+   * topic's own posts land, and its window is refreshed on the way, so it can
+   * be scrolled long before the rest of the class is done.
+   */
+  async function loadTopicPosts(entry) {
+    const startedAt = performance.now();
+    const stats = { id: entry.key, posts: topicPostCount(entry), batches: 0, ms: 0 };
+    let count = stats.posts;
+    let complete = false;
+
+    for (let attempt = 0; attempt < MAX_EXPANSION_ATTEMPTS; attempt++) {
+      // The user may leave Classwork, switch the scroll areas off, or switch
+      // tabs mid-load. Nothing is fetched in a tab nobody is looking at, and
+      // the pipeline resumes when they come back.
+      if (!scrollWindowsEnabled || !onClassworkContent()) break;
+      if (document.visibilityState === 'hidden') break;
+      if (entry.topicNode && !entry.topicNode.isConnected) break;
+      if (entry.list && !entry.list.isConnected) break;
+
+      const btn = entry.btn && entry.btn.isConnected && !entry.btn.dataset.cppClicked
+        ? entry.btn
+        : nextViewMoreFor(entry);
+      entry.btn = null;
+      if (!btn) break;
+
+      // A topic on screen keeps the little status pill up while it loads; the
+      // rest load silently.
+      const onScreen = topicDistance(entry) === 0;
+      if (onScreen) loadingOnScreen.add(entry);
+
+      btn.dataset.cppClicked = 'true';
+      btn.classList.add('cpp-native-view-more');
+      const attempts = (expansionAttemptsByTopic.get(entry.key) || 0) + 1;
+      // Bounded so a long-lived tab can never accumulate topic keys.
+      if (expansionAttemptsByTopic.size > 500) expansionAttemptsByTopic.clear();
+      expansionAttemptsByTopic.set(entry.key, attempts);
+
+      const before = topicPostCount(entry);
+      const pageGuard = keepPageStill(window.scrollY);
+      triggerClick(btn);
+      if (setupActive) noteSetupActivity();
+
+      const grew = await waitForTopicBatch(entry, before);
+      if (onScreen) loadingOnScreen.delete(entry);
+      pageGuard.restore();
+      pageGuard.release();
+
+      if (!grew) {
+        // Nothing arrived: let a later pass try this button again instead of
+        // treating the topic as finished.
+        if (btn.isConnected) delete btn.dataset.cppClicked;
+        break;
+      }
+
+      count = topicPostCount(entry);
+      stats.batches++;
+      loadStats.batches++;
+
+      if (document.visibilityState === 'hidden') break;
+
+      // Only a completed topic is re-measured: re-applying its window after
+      // every batch would be layout work the page has to absorb for nothing.
+      const more = await waitForNextButton(entry);
+      if (!more) {
+        complete = true;
+        refreshLoadedTopic(entry, true);
+      }
+      log(`topic ${entry.key}: ${count} post(s) after batch ${attempt + 1}`);
+      if (!more) break;
+    }
+
+    // Only a topic whose pipeline reached the end of it may be remembered as
+    // loaded. A run that was paused by a tab switch or leaving Classwork stops
+    // with posts still behind "View more", and must be picked up again.
+    entry.complete = complete;
+    stats.posts = count;
+    stats.ms = Math.round(performance.now() - startedAt);
+    loadStats.topics.push(stats);
+
+    const total = loadStats.totals.get(entry.key) ||
+      { id: entry.key, runs: 0, batches: 0, posts: 0, ms: 0 };
+    total.runs += 1;
+    total.batches += stats.batches;
+    total.posts = stats.posts;
+    total.ms += stats.ms;
+    loadStats.totals.set(entry.key, total);
+
+    publishLoadStats();
+    return stats;
+  }
+
+  /**
+   * Load every truncated topic, nearest the viewport first. Workers pull the
+   * nearest remaining topic, so a topic the user scrolls to is picked up next
+   * instead of waiting behind twenty they will never look at.
+   */
+  async function loadAllTopics(entries) {
+    const pending = entries.slice();
+
+    const takeNext = () => {
+      let bestIndex = -1;
+      let bestDistance = Infinity;
+      for (let i = 0; i < pending.length; i++) {
+        const distance = topicDistance(pending[i]);
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          bestIndex = i;
+        }
+      }
+      if (bestIndex < 0) return null;
+      return pending.splice(bestIndex, 1)[0];
+    };
+
+    const workers = [];
+    const parallel = Math.min(MAX_PARALLEL_TOPICS, pending.length);
+    for (let i = 0; i < parallel; i++) {
+      workers.push(
+        (async () => {
+          for (;;) {
+            const entry = takeNext();
+            if (!entry) return;
+            await loadTopicPosts(entry);
+          }
+        })()
+      );
+    }
+    await Promise.all(workers);
   }
 
   /**
@@ -2860,8 +3304,10 @@
   }
 
   /**
-   * Load every post of every topic by clicking Google's native "View more"
-   * until nothing is truncated, then apply the 5-post windows.
+   * Load every post of every topic, nearest the viewport first. The 5-post
+   * windows are already on the page by the time this runs, so none of this is
+   * on the critical path: posts stream in topic by topic while the user can
+   * already scroll, switch tabs or leave.
    */
   async function triggerAutoExpansion() {
     if (isExpanding) return;
@@ -2871,90 +3317,92 @@
     const initial = findUnclickedViewMore();
     if (initial.length === 0) return;
 
-    // Only the Classwork tab has posts to load, so only it gets the progress bar.
-    const showProgress = onClassworkContent();
-    if (showProgress) beginSetup();
+    // One pipeline per topic, even if the page renders two buttons for it.
+    const entries = [];
+    const seen = new Set();
+    for (const btn of initial) {
+      const entry = truncatedTopicEntry(btn);
+      if (seen.has(entry.key)) continue;
+      seen.add(entry.key);
+      entries.push(entry);
+    }
+    if (entries.length === 0) return;
+
+    // Window every topic before fetching anything. Their heights then stay put
+    // while posts stream in, so nothing else on the page has to move.
+    if (!scan._running) scan();
+
+    // Only the Classwork tab has posts to load, so only it gets the status pill.
+    if (onClassworkContent()) {
+      beginSetup();
+      updateOverlay();
+    }
     isExpanding = true;
     injectViewMoreHidingCSS();
 
-    const touchedTopics = new Set();
+    loadStats.startedAt = performance.now();
+    loadStats.finishedAt = 0;
+    loadStats.batches = 0;
+    loadStats.topics = [];
 
     try {
-      // Click all currently-visible View more buttons. More rounds may be triggered
-      // reactively by the MutationObserver as XHR responses arrive and new buttons appear.
-      for (let round = 0; round < 20; round++) {
-        // The user may navigate to another tab mid-load; stop fetching there.
-        if (!onClassworkContent()) break;
-        // Turning the scroll areas off mid-load means "back to default": the
-        // remaining posts stay behind Google's View more button.
-        if (!scrollWindowsEnabled) break;
-
-        const buttons = findUnclickedViewMore();
-        if (buttons.length === 0) break;
-
-        log(`expanding ${buttons.length} native View more button(s) (round ${round + 1})`);
-
-        const countBefore = currentPostCount();
-        updateOverlay();
-
-        for (const btn of buttons) {
-          btn.dataset.cppClicked = 'true';
-          btn.classList.add('cpp-native-view-more');
-          const topicNode = btn.closest('[data-topic-id]');
-          const topicId = topicNode ? topicNode.dataset.topicId || topicNode.getAttribute('data-topic-id') : 'unknown';
-          if (topicId !== 'unknown') touchedTopics.add(topicId);
-          const attempts = expansionAttemptsByTopic.get(topicId) || 0;
-          // Bounded so a long-lived tab can never accumulate topic ids.
-          if (expansionAttemptsByTopic.size > 500) expansionAttemptsByTopic.clear();
-          expansionAttemptsByTopic.set(topicId, attempts + 1);
-
-          triggerClick(btn);
-        }
-
-        // Resolve as soon as the XHR response appends posts instead of waiting
-        // a fixed 500 ms for every batch.
-        await waitForExpansionProgress(countBefore, buttons);
-        noteSetupActivity();
-      }
+      await loadAllTopics(entries);
     } catch (err) {
       console.error('[Classroom++] auto expansion error:', err);
     } finally {
       isExpanding = false;
+      loadingOnScreen.clear();
+      loadStats.finishedAt = performance.now();
+      loadStats.runs.push({
+        startedAt: Math.round(loadStats.startedAt),
+        finishedAt: Math.round(loadStats.finishedAt),
+        batches: loadStats.batches,
+        topics: entries.length,
+        posts: loadStats.topics.reduce((count, topic) => count + topic.posts, 0),
+      });
+      if (loadStats.runs.length > 20) loadStats.runs.shift();
+      publishLoadStats();
       noteSetupActivity();
 
       // Remember the topics that are now complete — and how many posts are on
       // screen for them — so a re-render that kept the posts fetches nothing,
       // while one that dropped them is noticed and fetched again.
       const stillTruncated = new Set(findUnclickedViewMore().map(topicIdFor));
-      for (const id of touchedTopics) {
-        if (stillTruncated.has(id)) continue;
+      for (const entry of entries) {
+        // A paused or interrupted pipeline is never "loaded".
+        if (!entry.complete) continue;
+        const id = entry.topicNode ? topicIdForNode(entry.topicNode) : 'unknown';
+        if (id === 'unknown' || stillTruncated.has(id)) continue;
         const node = topicNodeById(id);
         if (!node) continue;
         loadedTopicState.set(id, { at: Date.now(), posts: countTopicPosts(node) });
       }
       if (loadedTopicState.size > 500) loadedTopicState.clear();
 
-      // Apply the 5-post window, sort order and latest-post alignment now that
-      // every post is present. This replaces the old 50 ms + 300 ms delays.
-      if (scanTimer) {
-        clearTimeout(scanTimer);
-        scanTimer = 0;
-      }
-      scan();
-      recenterAllTopics(true);
-
-      // Restore scroll to top — loading caused the page to jump down
-      if (window.scrollY > 0) {
-        window.scrollTo({ top: 0, behavior: 'instant' });
+      // One last full pass for topics that appeared while the queue ran, then
+      // centre the topics the user has not taken over. The page is never
+      // scrolled for them: they may be reading somewhere else by now.
+      if (scrollWindowsEnabled) {
+        if (scanTimer) {
+          clearTimeout(scanTimer);
+          scanTimer = 0;
+        }
+        scan();
+        recenterAllTopics(true);
       }
       noteSetupActivity();
+      if (CONFIG.debug) log('load finished', loadStats);
     }
   }
 
   function scan() {
     // Don't rearrange while posts are still being appended; triggerAutoExpansion
     // runs a final scan once every View more batch has arrived.
-    if (isDragging || isExpanding || scan._running) return;
+    // While a load runs, each topic's pipeline refreshes that topic as its own
+    // batches land, so a full pass here would only add layout work. Turning the
+    // scroll areas off mid-load must still be applied at once, though.
+    if (isDragging || (isExpanding && scrollWindowsEnabled) || scan._running) return;
+    const scanStartedAt = performance.now();
     scan._running = true;
     try {
       // A different page or class is a fresh start: clear the per-topic click
@@ -3042,6 +3490,8 @@
     } finally {
       scan._running = false;
       lastScanAt = Date.now();
+      loadStats.scans++;
+      loadStats.scanMs += performance.now() - scanStartedAt;
       // No noteSetupActivity() here: routine scans (SPA mutations, re-renders)
       // must not keep the global overlay alive. Only actual loading shows it.
 
@@ -3255,6 +3705,13 @@
         };
       }),
       enhanced: activeContainers.size,
+      load: {
+        batches: loadStats.batches,
+        scans: loadStats.scans,
+        scanMs: Math.round(loadStats.scanMs),
+        firstWindowAt: Math.round(loadStats.firstWindowAt),
+        topics: loadStats.topics.slice(),
+      },
       sortButtonPresent: !!document.getElementById('cpp-sort-toggle'),
       collapseButtonFound: !!findCollapseAllButton(),
       collapseCandidates: Array.from(document.querySelectorAll('button, [role="button"]'))
@@ -3733,10 +4190,11 @@
     pollTimer = window.setInterval(pollView, 1200);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'visible') return;
-      if (pendingExpansion) {
-        pendingExpansion = false;
-        requestExpansion(0);
-      }
+      // A paused load may have stopped before its next "View more" button was
+      // rendered, so resume from what is on the page now instead of only
+      // replaying a request that happened to arrive while the tab was hidden.
+      pendingExpansion = false;
+      requestExpansion(0);
       pollView();
     });
     // Release the timer if the page is put in the back/forward cache.
@@ -3782,10 +4240,15 @@
       true
     );
 
+    // DevTools' default console is the page's world, where this script's
+    // globals are invisible. Let it ask for the load timing through the DOM.
+    document.addEventListener('cpp-load-stats', publishLoadStats);
+
     // Load every post of every topic, then apply the 5-post windows.
     // On later visits the posts are already in the DOM and nothing is fetched.
     scan();
     requestExpansion(0);
+    publishLoadStats();
   }
 
   if (document.readyState === 'loading') {
@@ -3843,6 +4306,8 @@
     ensurePostsLoaded,
     pollView,
     viewSignature,
+    getLoadStats: loadStatsSnapshot,
+    publishLoadStats,
     syncWindowHeight,
     toggleSortOrder,
     movePostByOne,

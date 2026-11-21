@@ -13,11 +13,18 @@ Google LLC.
 - **5-post topic windows.** Topics with more than 5 posts become their own scroll area showing 5
   posts at a time; shorter topics are left untouched. **View all** / **View fewer** expands a
   topic in place.
-- **Everything loaded.** Google's hidden "View more" batches are fetched automatically, so the
-  newest published post is always present and every post is scrollable. This loading belongs to
-  the **Scroll areas** switch: turn it off and Classwork keeps Google's own truncated lists.
+- **Everything loaded, without the wait.** The 5-post windows appear straight away and Google's
+  hidden "View more" batches stream in afterwards — topics near the screen first, one pipeline per
+  topic — so the page is usable immediately and no topic waits on another. Every post ends up
+  scrollable and the newest published post is still present. Loading shows as a small status pill
+  in the corner, never a modal, and never scrolls the page. It pauses while the tab is hidden and
+  picks up again on return, and a topic that is still fetching says **Loading more posts…** beside
+  its View all button, so a part-loaded topic never looks like its newest posts were deleted. This
+  loading belongs to the **Scroll areas** switch: turn it off and Classwork keeps Google's own
+  truncated lists.
 - **Newest post centred.** Each topic scrolls so the latest *published* post (not a draft) sits in
-  the middle of the 5-post window, with upcoming drafts right below it.
+  the middle of the 5-post window, with upcoming drafts right below it. A topic lands there when
+  its last batch arrives, even if you scrolled it while the rest of its posts were still coming.
 - **Reverse order.** A button placed to the left of Google's "Collapse all" flips the post order in
   every topic; its look is copied from that button at runtime.
 - **Move posts without dragging.** Hover a post for an up arrow, a down arrow and a topic dot in the
@@ -84,7 +91,7 @@ Layout** setting, so an existing choice is kept.
 sh tests/run.sh
 ```
 
-Runs four headless-Chrome fixture suites and prints PASS/FAIL for each assertion:
+Runs every headless-Chrome fixture suite and prints PASS/FAIL for each assertion:
 
 | Fixture | Covers |
 | --- | --- |
@@ -92,6 +99,28 @@ Runs four headless-Chrome fixture suites and prints PASS/FAIL for each assertion
 | `tests/to-review-fixture.html` | Bulk select, shift-range, select all, marking reviewed, the popup switch |
 | `tests/stream-fixture.html` | Class Stream is never enhanced; parked Classwork views keep their layout |
 | `tests/archived-classwork-fixture.html` | Archived class with no topics and no selected tab is still enhanced |
+| `tests/interrupted-load-fixture.html` | A load paused by a tab switch resumes and finishes, with the next "View more" rendered late |
+| `tests/many-posts-fixture.html` | 12 topics × 50 posts: usable before any batch lands, a non-blocking status pill, no forced scroll, viewport-first loading, per-topic load timing, and every finished topic centred on its newest post |
+
+To measure a real class, use the page console (a content script's globals live in their own
+world, so `__classroomPlusPlus` is only visible after switching the console's context to
+Classroom++):
+
+```js
+document.dispatchEvent(new Event('cpp-load-stats'));
+document.documentElement.getAttribute('data-cpp-load-stats'); // raw JSON string
+JSON.parse(document.documentElement.getAttribute('data-cpp-load-stats'));
+```
+
+If the raw attribute is missing, the tab is still running an older copy of the content script:
+reload the extension and refresh the Classroom tab. The payload carries `statsVersion` (currently
+2) and a `runs` array, which a build without the mirror does not have.
+
+It reports batches, time per topic, full-scan count and time, and when the first 5-post window
+appeared. `runs` keeps every load run of the page (newest last, 20 max), so a later single-topic
+refetch cannot hide the initial load, and `totals` sums each topic's runs. With the console
+context switched to Classroom++ you can instead call `__classroomPlusPlus.getLoadStats()` or
+`__classroomPlusPlus.diagnose().load`.
 
 ## Packaging for the Chrome Web Store
 
