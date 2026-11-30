@@ -101,6 +101,7 @@ Runs every headless-Chrome fixture suite and prints PASS/FAIL for each assertion
 | `tests/archived-classwork-fixture.html` | Archived class with no topics and no selected tab is still enhanced |
 | `tests/interrupted-load-fixture.html` | A load paused by a tab switch resumes and finishes, with the next "View more" rendered late |
 | `tests/many-posts-fixture.html` | 12 topics × 50 posts: usable before any batch lands, a non-blocking status pill, no forced scroll, viewport-first loading, per-topic load timing, and every finished topic centred on its newest post |
+| `tests/inert-view-more-fixture.html` | A topic whose last batch leaves an enabled but inert "View more" button is retried once, not once per load run |
 
 To measure a real class, use the page console (a content script's globals live in their own
 world, so `__classroomPlusPlus` is only visible after switching the console's context to
@@ -114,7 +115,7 @@ JSON.parse(document.documentElement.getAttribute('data-cpp-load-stats'));
 
 If the raw attribute is missing, the tab is still running an older copy of the content script:
 reload the extension and refresh the Classroom tab. The payload carries `statsVersion` (currently
-2) and a `runs` array, which a build without the mirror does not have.
+3) and a `runs` array, which a build without the mirror does not have.
 
 It reports batches, time per topic, full-scan count and time, and when the first 5-post window
 appeared. `runs` keeps every load run of the page (newest last, 20 max), so a later single-topic

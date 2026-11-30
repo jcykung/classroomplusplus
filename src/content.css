@@ -50,10 +50,10 @@
   justify-content: center;
   gap: 10px;
   margin: 8px 0 16px;
+  min-height: 32px;
 }
 
-/* A topic that still has posts behind Google's "View more" says so, so a
- * part-loaded topic never looks like its last post was deleted. */
+/* A topic that still has posts behind Google's "View more" says so */
 .cpp-loading-note {
   display: none;
   font-size: 12px;

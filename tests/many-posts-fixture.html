@@ -266,7 +266,7 @@ function addButton(topic, list, host) {
       mirrored = JSON.parse(document.documentElement.dataset.cppLoadStats);
     } catch (_) {}
     ok('load timing is readable from the page console',
-      !!mirrored && mirrored.statsVersion === 2 &&
+      !!mirrored && mirrored.statsVersion === 3 &&
         mirrored.topics.length === TOPICS && mirrored.batches === stats.batches,
       mirrored
         ? `statsVersion=${mirrored.statsVersion} ${mirrored.topics.length} topic(s), ${mirrored.batches} batch(es)`
