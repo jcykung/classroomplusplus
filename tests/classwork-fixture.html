@@ -383,6 +383,55 @@ new MutationObserver(() => {
       approx(list1.clientHeight, windowBefore, 4),
       `window now ${list1.clientHeight}, want ${windowBefore}`);
 
+    // 10b. Opening a post that is further down the window jumps it to the top
+    // of the scroll area so it can be read from the beginning.
+    const openedPost = list1.children[5];
+    // Classroom's card has its own padding above the header row, so the card's
+    // top edge is not the header. The header is what must reach the top.
+    openedPost.style.paddingTop = '18px';
+    const openedHeader = openedPost.firstElementChild;
+    openedHeader.setAttribute('jsname', 'tdoU3e');
+    // Classroom's app bar is fixed over the top of the page.
+    const fakeBar = document.createElement('div');
+    fakeBar.setAttribute('role', 'banner');
+    fakeBar.style.cssText =
+      'position:fixed;top:0;left:0;right:0;height:40px;background:#fff;z-index:9999';
+    document.body.appendChild(fakeBar);
+    // Classroom expands the post as part of the click, not before it.
+    openedPost.addEventListener('click', () => { openedPost.style.height = '300px'; }, { once: true });
+    openedPost.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await waitFor(() => approx(openedHeader.getBoundingClientRect().top, 52, 6), 2000);
+    ok('an opened post header stops just below the fixed app bar',
+      approx(openedHeader.getBoundingClientRect().top, 52, 6),
+      `header top=${openedHeader.getBoundingClientRect().top}`);
+    ok('the card above the header is scrolled past its padding',
+      approx(openedPost.getBoundingClientRect().top, 34, 6),
+      `card top=${openedPost.getBoundingClientRect().top}`);
+    ok('the opened post is fully inside the scroll area',
+      openedHeader.getBoundingClientRect().top >= list1.getBoundingClientRect().top - 4 &&
+        openedPost.getBoundingClientRect().bottom <= list1.getBoundingClientRect().bottom + 4,
+      `header ${openedHeader.getBoundingClientRect().top} post ${openedPost.getBoundingClientRect().top}-${openedPost.getBoundingClientRect().bottom} list ${list1.getBoundingClientRect().top}-${list1.getBoundingClientRect().bottom}`);
+    ok('the opened post is fully visible in the window',
+      openedPost.offsetTop - list1.scrollTop + openedPost.offsetHeight <= list1.clientHeight + 4,
+      `post ${openedPost.offsetTop}-${openedPost.offsetTop + openedPost.offsetHeight} window=${list1.scrollTop}-${list1.scrollTop + list1.clientHeight}`);
+
+    // 10c. Opening a post focuses its editor, and the browser scrolls that
+    // content into view after our alignment. The header must return to the top
+    // of the page rather than leaving the contents there.
+    window.scrollTo({ top: window.scrollY + 120, behavior: 'instant' });
+    list1.scrollTop = Math.min(list1.scrollTop + 40, list1.scrollHeight - list1.clientHeight);
+    await wait(600);
+    ok('the post header is back at the top after the editor takes focus',
+      approx(openedHeader.getBoundingClientRect().top, 52, 6),
+      `header top=${openedHeader.getBoundingClientRect().top}`);
+
+    fakeBar.remove();
+    openedPost.style.paddingTop = '';
+    openedHeader.removeAttribute('jsname');
+    openedPost.style.height = '';
+    openedPost.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await waitFor(() => approx(list1.clientHeight, windowBefore, 4), 2000);
+
     // 11b. A topic that needs several native batches is loaded completely
     // without any user scrolling.
     const list9 = document.getElementById('list-9');
@@ -390,6 +439,23 @@ new MutationObserver(() => {
     ok('list-9 loads every batch on setup (16 posts)', list9.children.length === 16,
       `got ${list9.children.length} items`);
     ok('no View more button is left for list-9', !list9.parentElement.querySelector('[jsname="t6Kl7b"]'));
+
+    // 11c. A post that arrived behind "View more" (not present when the window
+    // was measured) still grows the window when it is clicked.
+    const streamedWindowBefore = list9.clientHeight;
+    const streamedPost = list9.children[list9.children.length - 1];
+    streamedPost.style.height = '300px';
+    streamedPost.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await waitFor(() => list9.clientHeight > streamedWindowBefore + 100, 2000);
+    ok('a post loaded behind View more grows the scroll window',
+      approx(list9.clientHeight, streamedWindowBefore + 240, 4),
+      `window ${streamedWindowBefore} -> ${list9.clientHeight}`);
+    streamedPost.style.height = '';
+    streamedPost.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await waitFor(() => approx(list9.clientHeight, streamedWindowBefore, 4), 2000);
+    ok('the streamed post collapses back',
+      approx(list9.clientHeight, streamedWindowBefore, 4),
+      `window now ${list9.clientHeight}, want ${streamedWindowBefore}`);
 
     // 11. Sort order toggle button (Requirement 4)
     const sortBtn = document.getElementById('cpp-sort-toggle');

@@ -1043,6 +1043,7 @@
       const previousScroll = container.scrollTop;
       st.items = items;
       st.itemCount = items.length;
+      trackBaseItemHeights(st, items);
       if (isReversed) applySortOrderToContainer(container, items, isReversed);
       ensureControls(container, st);
       if (!st.expanded && container.scrollTop !== previousScroll) {
@@ -1118,6 +1119,12 @@
       measuredBase = true;
     }
 
+    // Posts fetched behind "View more" arrive after the window was measured;
+    // their collapsed height becomes their base, so clicking one still grows
+    // the window (they were the posts most likely to be clicked, and the ones
+    // the growth check used to ignore).
+    trackBaseItemHeights(st, items);
+
     container.classList.add(CLASS.window);
     if (!loadStats.firstWindowAt) loadStats.firstWindowAt = performance.now();
     container.classList.toggle(CLASS.expanded, st.expanded);
@@ -1169,6 +1176,25 @@
   }
 
   /**
+   * Record the natural height of every post the window is showing, including
+   * posts that streamed in after the window was first measured. Growth is
+   * measured against these, so a post must be in the map before the user can
+   * expand it. Stale entries (posts moved out or replaced) are dropped.
+   */
+  function trackBaseItemHeights(st, items) {
+    if (!st.baseItemHeights) st.baseItemHeights = new Map();
+    const present = new Set(items);
+    for (const item of Array.from(st.baseItemHeights.keys())) {
+      if (!present.has(item)) st.baseItemHeights.delete(item);
+    }
+    for (const item of items) {
+      if (!st.baseItemHeights.has(item)) {
+        st.baseItemHeights.set(item, item.getBoundingClientRect().height);
+      }
+    }
+  }
+
+  /**
    * Watch every post in the topic so an inline expansion can be noticed even
    * when it happens without a click we see (e.g. restored edit state).
    */
@@ -1196,21 +1222,207 @@
     container._cppHeightWatch = true;
 
     const remeasure = () => syncWindowHeight(container);
-    const kick = () => {
+    const kick = (event) => {
       remeasure();
       setTimeout(remeasure, 80);
       setTimeout(remeasure, 250);
       setTimeout(remeasure, 600);
+      watchPostOpening(container, event && event.target);
     };
 
     container.addEventListener('click', kick, true);
     container.addEventListener(
       'keydown',
       (e) => {
-        if (e.key === 'Enter' || e.key === ' ') kick();
+        if (e.key === 'Enter' || e.key === ' ') kick(e);
       },
       true
     );
+  }
+
+  /**
+   * When a post opens (the height of the post the user clicked grows), bring it
+   * to the top of its scroll area and the scroll area to the top of the page,
+   * so the whole opened post has room without the user scrolling first.
+   *
+   * The height check matters: a click that closes a post, opens a menu or
+   * follows a link must leave the page where it is.
+   */
+  function watchPostOpening(container, target) {
+    if (!target || target.nodeType !== 1) return;
+    // The post is the direct child of the topic list that was clicked in.
+    let item = target;
+    while (item && item.parentElement !== container) item = item.parentElement;
+    if (!item || !container.contains(item)) return;
+
+    const wasHeight = item.getBoundingClientRect().height;
+    let done = false;
+    const follow = () => {
+      if (done || !item.isConnected) return;
+      // Layout settles over a few frames while Classroom animates the post.
+      if (item.getBoundingClientRect().height <= wasHeight + 20) return;
+      done = true;
+      revealOpenedPost(container, item);
+      holdPostAtTop(container, item);
+    };
+    setTimeout(follow, 60);
+    setTimeout(follow, 200);
+    setTimeout(follow, 480);
+  }
+
+  /**
+   * The post's header row: the title, due date and menu above its contents.
+   *
+   * Aligning the post's outer box is not the same thing: Classroom wraps it in
+   * a card whose own top edge sits above the header, so the header (not the
+   * card) is what has to end up at the top of the screen.
+   */
+  function postHeaderFor(item) {
+    return item.querySelector('[jsname="tdoU3e"]') || item.firstElementChild || item;
+  }
+
+  /** Clear space left above the post when it is brought to the top. */
+  const POST_TOP_GAP = 12;
+
+  /** The nearest fixed/sticky box pinned to the top that contains this node. */
+  function pinnedTopBox(el) {
+    for (let node = el; node && node !== document.documentElement; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      if (style.position !== 'fixed' && style.position !== 'sticky') continue;
+      const rect = node.getBoundingClientRect();
+      if (rect.height > 0 && rect.bottom > 0 && rect.top <= 1) return node;
+    }
+    return null;
+  }
+
+  /**
+   * How much of the viewport top is covered by Classroom's own chrome.
+   *
+   * The markup of that chrome is not stable, so walk down the page at the
+   * post's own horizontal position and see how far the painted overlay reaches:
+   * everything above the first non-pinned element is app bar and menu. Aligning
+   * a post to y=0 put its header underneath all of it.
+   */
+  function pageTopInset(x) {
+    const limit = Math.min(window.innerHeight / 2, 360);
+    let inset = 0;
+    for (let y = 1; y < limit; y += 4) {
+      const el = document.elementFromPoint(x, y);
+      const box = el && pinnedTopBox(el);
+      if (!box) break;
+      inset = Math.max(inset, box.getBoundingClientRect().bottom, y);
+    }
+    return Math.round(inset);
+  }
+
+  /** Every ancestor that scrolls vertically, innermost first. */
+  function scrollableAncestors(el) {
+    const scrollers = [];
+    for (let node = el.parentElement; node; node = node.parentElement) {
+      const overflow = getComputedStyle(node).overflowY;
+      if (/(auto|scroll|overlay)/.test(overflow) && node.scrollHeight > node.clientHeight + 1) {
+        scrollers.push(node);
+      }
+    }
+    return scrollers;
+  }
+
+  /**
+   * Put a post's header at the top of its scroll area and of the page.
+   *
+   * The innermost scroller takes as much of the offset as it can; whichever
+   * scroller is clamped at its end leaves the rest to the next one out, and the
+   * page takes the remainder. Returns the header for the caller to watch.
+   */
+  function alignPostHeader(item) {
+    const header = postHeaderFor(item);
+    for (const scroller of scrollableAncestors(item)) {
+      const delta = header.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+      if (Math.abs(delta) < 1) continue;
+      markProgrammaticScroll(scroller, 1500);
+      scroller.scrollTop = Math.max(0, Math.round(scroller.scrollTop + delta));
+    }
+    // Land the header just below Classroom's chrome (or at the top when there
+    // is none), never flush against the viewport edge.
+    const headerRect = header.getBoundingClientRect();
+    const probeX = Math.max(
+      1,
+      Math.min(window.innerWidth - 1, headerRect.left + Math.min(headerRect.width / 2, 60))
+    );
+    const target = pageTopInset(probeX) + POST_TOP_GAP;
+    const pageDelta = header.getBoundingClientRect().top - target;
+    if (Math.abs(pageDelta) > 1) {
+      window.scrollBy({ top: pageDelta, behavior: 'instant' });
+    }
+    // The page may already be at an end (the topic's window can start above the
+    // app bar). Take the rest out of the post's own scroll area, scrolling it
+    // up so the header moves down clear of the chrome.
+    const remaining = header.getBoundingClientRect().top - target;
+    const inner = scrollableAncestors(item)[0];
+    if (Math.abs(remaining) > 1 && inner) {
+      markProgrammaticScroll(inner, 1500);
+      inner.scrollTop = Math.max(0, Math.round(inner.scrollTop + remaining));
+    }
+    return header;
+  }
+
+  /** Put an opened post at the top of its scroll area and of the page. */
+  function revealOpenedPost(container, item) {
+    // "View all" already shows every post; there is no window to scroll.
+    const st = stateByContainer.get(container);
+    if (st && st.expanded) return;
+    // The user just chose where to read; do not re-centre the topic on its
+    // newest post when the rest of its posts finish loading.
+    if (st) st.userTouched = true;
+
+    // Grow the window first: scrolling to the header before the extra height
+    // exists would clamp at the old maximum and leave it part-way down.
+    if (container.classList.contains(CLASS.window)) syncWindowHeight(container);
+    alignPostHeader(item);
+  }
+
+  /**
+   * Keep the opened post's header at the top of the page while it settles.
+   *
+   * Opening a post focuses its editor, and the browser then scrolls that
+   * content into view — after our alignment — which leaves the header above the
+   * top edge and the post's contents at the top instead. Re-anchor for a short
+   * while, until the user does anything themselves.
+   */
+  function holdPostAtTop(container, item) {
+    const expandedHeight = item.getBoundingClientRect().height;
+    const startedAt = performance.now();
+    let stopped = false;
+
+    const stop = () => {
+      stopped = true;
+      cleanup();
+    };
+    const cleanup = () => {
+      window.removeEventListener('wheel', stop, true);
+      window.removeEventListener('touchstart', stop, true);
+      window.removeEventListener('pointerdown', stop, true);
+      window.removeEventListener('keydown', stop, true);
+    };
+
+    window.addEventListener('wheel', stop, { capture: true, passive: true });
+    window.addEventListener('touchstart', stop, { capture: true, passive: true });
+    window.addEventListener('pointerdown', stop, true);
+    window.addEventListener('keydown', stop, true);
+
+    const tick = () => {
+      if (stopped) return;
+      if (!item.isConnected || item.getBoundingClientRect().height < expandedHeight - 20) {
+        cleanup();
+        return;
+      }
+
+      alignPostHeader(item);
+
+      if (performance.now() - startedAt < 4000) setTimeout(tick, 100);
+      else cleanup();
+    };
+    tick();
   }
 
   /**
