@@ -25,8 +25,18 @@ Google LLC.
 - **Newest post centred.** Each topic scrolls so the latest *published* post (not a draft) sits in
   the middle of the 5-post window, with upcoming drafts right below it. A topic lands there when
   its last batch arrives, even if you scrolled it while the rest of its posts were still coming.
-- **Reverse order.** A button placed to the left of Google's "Collapse all" flips the post order in
-  every topic; its look is copied from that button at runtime.
+- **One toolbar at the top.** A search box, a **Collapse all** button and the **Reverse order**
+  button sit together in Classroom's header row, right beside the Classwork tabs, so they never
+  scroll away with the posts. The row's own Calendar, Drive and class-settings buttons keep their
+  place: the toolbar takes a fixed, shrinkable slot and never pushes them aside.
+- **Reverse order.** The button flips the post order in every topic; its look is copied from
+  Google's own "Collapse all" at runtime.
+- **Collapse all, up top.** The header's Collapse all clicks Google's own control beside the topics
+  and fades it out where Google drew it — left in place, so nothing beside it shifts — showing the
+  same icon and following along when it becomes "Expand all".
+- **Search every post.** The search box filters all topics by post title and body. A topic with
+  matches opens up so every match is on screen, topics without one are hidden, and the box counts
+  the matches; **×** or Esc puts everything back.
 - **Move posts without dragging.** Hover a post for an up arrow, a down arrow and a topic dot in the
   space beside it. The arrows step the post one place (wrapping at the ends) with a slide animation;
   the dot opens a picker of the page's topics, in page order, so the post can be sent into another
@@ -36,6 +46,11 @@ Google LLC.
 - **Works in every class.** Enhancement is applied in any class, archived ones included. Entering
   Classwork never forces a page reload: the view mounts fresh, so its posts come from Classroom, and
   revisiting a class keeps its layout and does not fetch anything twice.
+
+### Reuse post: search the other class's posts
+
+After **Create > Reuse post** and choosing a class, a search box appears above that class's posts and
+filters them by title and content as you type, so the post you want is quick to find.
 
 ### To review: bulk select
 
@@ -48,13 +63,13 @@ Google LLC.
 
 ### Settings
 
-Four switches in the popup, stored in `chrome.storage.sync`:
+Four switches in the popup, stored in `chrome.storage.sync` (the search boxes are always available):
 
 | Switch | Effect |
 | --- | --- |
 | **Scroll areas** | 5-post scroll windows, loading every post, centring the newest post, View all / View fewer. Off leaves Classwork exactly as Google renders it, with posts still behind "View more" |
 | **Move overlay** | The up arrow, topic dot and down arrow beside each post |
-| **Reverse order button** | The Reverse order button next to Google's "Collapse all" |
+| **Reverse order button** | The Reverse order button in the toolbar at the top of Classwork |
 | **Bulk Select on To Review** | The checkboxes and action bar on the To review page |
 
 Changing a switch refreshes any open Classroom tabs so the new layout is live immediately. A
@@ -102,6 +117,7 @@ Runs every headless-Chrome fixture suite and prints PASS/FAIL for each assertion
 | `tests/interrupted-load-fixture.html` | A load paused by a tab switch resumes and finishes, with the next "View more" rendered late |
 | `tests/many-posts-fixture.html` | 12 topics × 50 posts: usable before any batch lands, a non-blocking status pill, no forced scroll, viewport-first loading, per-topic load timing, and every finished topic centred on its newest post |
 | `tests/inert-view-more-fixture.html` | A topic whose last batch leaves an enabled but inert "View more" button is retried once, not once per load run |
+| `tests/search-fixture.html` | The header toolbar (search, Collapse all, Reverse order beside the tabs), Classwork search (title and body matches, window stand-down, no-match state, clear/Esc) and the Reuse post search box (appears only once a class is chosen, filters, each new query starting over instead of stacking on the last, one box that stays put across rescans, clears every post back after a rescan, disappears with the dialog, also in an overlay with no dialog role) |
 
 To measure a real class, use the page console (a content script's globals live in their own
 world, so `__classroomPlusPlus` is only visible after switching the console's context to

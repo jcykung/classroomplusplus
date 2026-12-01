@@ -55,6 +55,9 @@
     topicOption: 'cpp-move-option',
     topicCurrent: 'cpp-move-current',
     topicMenuEmpty: 'cpp-move-menu-empty',
+    searchHidden: 'cpp-search-hidden',
+    searchFiltering: 'cpp-search-filtering',
+    searchEmpty: 'cpp-search-empty',
   };
 
   const VARS = {
@@ -98,6 +101,20 @@
   const SORT_ICON_SVG = `
     <svg class="cpp-sort-icon" viewBox="0 0 24 24" aria-hidden="true">
       <path d="M9 3L5 6.99h3V14h2V6.99h3L9 3zm7 14.01V10h-2v7.01h-3L15 21l4-3.99h-3z"/>
+    </svg>
+  `.trim();
+
+  /** Material's unfold_less: the glyph for collapsing every topic. */
+  const COLLAPSE_ICON_SVG = `
+    <svg class="cpp-sort-icon" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M7.41 18.59 8.83 20 12 16.83 15.17 20l1.41-1.41L12 14l-4.59 4.59zm9.18-13.18L15.17 4 12 7.17 8.83 4 7.41 5.41 12 10l4.59-4.59z"/>
+    </svg>
+  `.trim();
+
+  /** Material's unfold_more: shown once Google's own control offers "Expand all". */
+  const EXPAND_ICON_SVG = `
+    <svg class="cpp-sort-icon" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 5.83 15.17 9l1.41-1.41L12 3 7.41 7.59 8.83 9 12 5.83zm0 12.34L8.83 15l-1.41 1.41L12 21l4.59-4.59L15.17 15 12 18.17z"/>
     </svg>
   `.trim();
 
@@ -216,7 +233,7 @@
   let scrollWindowsEnabled = true;
   /** The up arrow / topic dot / down arrow overlay beside each post. */
   let moveOverlayEnabled = true;
-  /** The Reverse order button next to Classroom's "Collapse all". */
+  /** The Reverse order button in the Classwork header toolbar. */
   let reverseButtonEnabled = true;
 
   /**
@@ -2364,7 +2381,13 @@
   function findCollapseAllButtonUncached() {
     const allBtns = document.querySelectorAll('button, [role="button"]');
     for (const btn of allBtns) {
-      if (btn.id === 'cpp-sort-toggle' || btn.closest(`.${CLASS.ui}`)) continue;
+      if (
+        btn.id === 'cpp-sort-toggle' ||
+        btn.id === 'cpp-collapse-toggle' ||
+        btn.closest(`.${CLASS.ui}`)
+      ) {
+        continue;
+      }
       const label = (btn.getAttribute('aria-label') || '').toLowerCase();
       const text = (btn.textContent || '').toLowerCase();
       if (
@@ -2388,6 +2411,8 @@
       if (
         candidateBtn &&
         candidateBtn.id !== 'cpp-sort-toggle' &&
+        candidateBtn.id !== 'cpp-collapse-toggle' &&
+        !candidateBtn.closest(`.${CLASS.ui}`) &&
         candidateBtn.getClientRects().length
       ) {
         return candidateBtn;
@@ -2462,8 +2487,11 @@
   function styleSortButtonLike(btn, source, active) {
     try {
       const cs = getComputedStyle(source);
-      // Nothing useful to copy from a hidden button.
-      if (cs.display === 'none' || cs.visibility === 'hidden') return;
+      // Nothing useful to copy from a hidden button — except Google's own
+      // collapse control, which is only made invisible by us and still carries
+      // the look our button is meant to match.
+      const hiddenByUs = source.hasAttribute(NATIVE_COLLAPSE_ATTR);
+      if (!hiddenByUs && (cs.display === 'none' || cs.visibility === 'hidden')) return;
       for (const prop of MIRRORED_STYLE_PROPS) {
         const value = cs[prop];
         if (value) btn.style[prop] = value;
@@ -2491,9 +2519,14 @@
         }
       }
 
-      // Sits to the left of "Collapse all" with the same gap it uses itself.
-      btn.style.marginRight = '8px';
-      btn.style.marginLeft = '0px';
+      // Sits to the left of "Collapse all" with the same gap it uses itself —
+      // unless it lives in our own header toolbar, which spaces its children.
+      if (btn.closest('.cpp-toolbar')) {
+        btn.style.margin = '0';
+      } else {
+        btn.style.marginRight = '8px';
+        btn.style.marginLeft = '0px';
+      }
       btn.style.cursor = 'pointer';
       if (active) {
         // Keep the label exactly like "Collapse all"'s; the tint shows the state.
@@ -2503,6 +2536,229 @@
     } catch (_) {
       // Computed styles are a nicety; the CSS fallback still applies.
     }
+  }
+
+  // --- Classwork header: search, Collapse all and Reverse order -----------
+
+  /** The Classwork tab itself, which only the header row carries. */
+  const CLASSWORK_TAB_RE = /^\/(?:u\/\d+\/)?w\/[^/]+\/t\/all$/;
+
+  /**
+   * The row at the top of Classwork that holds the tab strip and Google's own
+   * icon buttons (Calendar, Drive, class settings). Our controls live there,
+   * beside the tabs, so they stay put when Google redraws the topic toolbar and
+   * never scroll away with the posts.
+   */
+  function classworkHeaderRow() {
+    const tabs = Array.from(document.querySelectorAll('a[href]')).filter(
+      (a) => a.getClientRects().length > 0 && CLASSWORK_TAB_RE.test(linkPath(a))
+    );
+    for (const tab of tabs) {
+      const strip =
+        tab.closest('[role="list"]') ||
+        (tab.closest('[role="listitem"]') && tab.closest('[role="listitem"]').parentElement) ||
+        tab.parentElement;
+      if (!strip || strip.querySelectorAll('a[href]').length < 2) continue;
+
+      // Climb through single-child wrappers up to the row that also holds the
+      // icon buttons; walking further would leave the header band altogether.
+      let node = strip;
+      for (let depth = 0; depth < 4; depth++) {
+        const parent = node.parentElement;
+        if (!parent || parent.children.length !== 1) break;
+        node = parent;
+      }
+      const row = node.parentElement;
+      if (!row || row === document.body || row === document.documentElement) continue;
+      if (!row.getClientRects().length) continue;
+      return { row, after: node };
+    }
+    return null;
+  }
+
+  function classworkToolbar() {
+    return document.getElementById('cpp-toolbar');
+  }
+
+  /**
+   * Our controls ride in one container in Classroom's header row, right after
+   * the tabs. Pages without that row (older markup, fixtures) share the row
+   * that holds Google's own "Collapse all" instead.
+   */
+  function ensureClassworkToolbar() {
+    let toolbar = classworkToolbar();
+    const header = classworkHeaderRow();
+
+    if (header) {
+      if (!toolbar) {
+        toolbar = document.createElement('div');
+        toolbar.id = 'cpp-toolbar';
+        toolbar.className = 'cpp-ui cpp-toolbar';
+        toolbar.setAttribute('role', 'group');
+        toolbar.setAttribute('aria-label', 'Classroom++ tools');
+      }
+      toolbar.classList.remove('cpp-toolbar-inline');
+      if (
+        toolbar.parentElement !== header.row ||
+        toolbar.previousElementSibling !== header.after
+      ) {
+        header.row.insertBefore(toolbar, header.after.nextSibling);
+      }
+      return toolbar;
+    }
+
+    // Only a real collapse/expand control counts here: a stray button near a
+    // topic is not a toolbar, and anchoring to one made the box move later.
+    const collapseBtn = findCollapseAllButton();
+    if (!isCollapseControl(collapseBtn)) return null;
+    const target =
+      collapseBtn.closest('[data-is-tooltip-wrapper="true"]') ||
+      collapseBtn.closest('[data-is-touch-wrapper="true"]') ||
+      collapseBtn;
+    if (!target.parentNode) return null;
+    if (!toolbar) {
+      toolbar = document.createElement('div');
+      toolbar.id = 'cpp-toolbar';
+      toolbar.className = 'cpp-ui cpp-toolbar cpp-toolbar-inline';
+    }
+    if (toolbar.parentElement !== target.parentNode || toolbar.nextElementSibling !== target) {
+      target.parentNode.insertBefore(toolbar, target);
+    }
+    return toolbar;
+  }
+
+  /** Search box, then Collapse all, then Reverse order. */
+  const TOOLBAR_ORDER = ['cpp-search', 'cpp-collapse-toggle', 'cpp-sort-toggle'];
+
+  function orderClassworkToolbar(toolbar) {
+    if (!toolbar) return;
+    let prev = null;
+    for (const id of TOOLBAR_ORDER) {
+      const el = document.getElementById(id);
+      if (!el) continue;
+      const expected = prev ? prev.nextElementSibling : toolbar.firstElementChild;
+      if (el.parentElement !== toolbar || expected !== el) {
+        toolbar.insertBefore(el, prev ? prev.nextSibling : toolbar.firstElementChild);
+      }
+      prev = el;
+    }
+  }
+
+  function pruneClassworkToolbar() {
+    const toolbar = classworkToolbar();
+    if (toolbar && !toolbar.children.length) toolbar.remove();
+  }
+
+  /** Google's own visible label for its collapse control, in any language. */
+  function collapseLabelOf(source) {
+    if (!source) return '';
+    const labelEl = findLabelElement(source);
+    const text = ((labelEl && labelEl.textContent) || '').replace(/\s+/g, ' ').trim();
+    return text || (source.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
+  }
+
+  /** True when a button really is Google's collapse/expand control. */
+  function isCollapseControl(btn) {
+    if (!btn) return false;
+    const text = `${collapseLabelOf(btn)} ${btn.getAttribute('aria-label') || ''}`.toLowerCase();
+    return /collapse|expand|réduire|développer|reduzir|contraer|expandir/.test(text);
+  }
+
+  /** Google's own collapse control, once our header button stands in for it. */
+  const NATIVE_COLLAPSE_ATTR = 'data-cpp-native-collapse';
+  const NATIVE_COLLAPSE_CLASS = 'cpp-native-collapse-hidden';
+
+  /**
+   * Keep Google's own collapse control out of sight, but not out of the DOM: it
+   * still owns the collapsed state and the click, and its label is what tells
+   * our button whether to say "Collapse all" or "Expand all". The CSS only
+   * moves and fades it, so it keeps a box we can still read.
+   */
+  function hideNativeCollapseButton(source) {
+    if (!source) return;
+    source.setAttribute(NATIVE_COLLAPSE_ATTR, 'true');
+    source.classList.add(NATIVE_COLLAPSE_CLASS);
+  }
+
+  /** Put Google's own collapse control back on screen. */
+  function restoreNativeCollapseButton() {
+    for (const btn of Array.from(document.querySelectorAll(`[${NATIVE_COLLAPSE_ATTR}]`))) {
+      btn.removeAttribute(NATIVE_COLLAPSE_ATTR);
+      btn.classList.remove(NATIVE_COLLAPSE_CLASS);
+    }
+  }
+
+  /**
+   * A "Collapse all" button for the header row. Google's own button sits down
+   * beside the topics, so this one mirrors it — icon, label, look and the click
+   * — and Google's own control is hidden while ours is on screen.
+   */
+  function refreshCollapseButton() {
+    const btn = document.getElementById('cpp-collapse-toggle');
+    if (!btn) return;
+    const source = findCollapseAllButton();
+    const real = isCollapseControl(source);
+    const label = collapseLabelOf(source) || 'Collapse all';
+    const textSpan = btn.querySelector('.cpp-sort-text');
+    if (textSpan && textSpan.textContent !== label) textSpan.textContent = label;
+
+    // The icon follows Google's own state: arrows inward while it offers
+    // "Collapse all", arrows outward once it offers "Expand all".
+    const glyph = btn.querySelector('.cpp-collapse-glyph');
+    const expanding = /expand|développ|expandir|erweitern|espandi|ausklappen/i.test(label);
+    const iconKey = expanding ? 'expand' : 'collapse';
+    if (glyph && glyph.dataset.cppIcon !== iconKey) {
+      glyph.innerHTML = expanding ? EXPAND_ICON_SVG : COLLAPSE_ICON_SVG;
+      glyph.dataset.cppIcon = iconKey;
+    }
+
+    btn.setAttribute('aria-label', label);
+    btn.title = label;
+    btn.hidden = !real;
+    if (real) {
+      // Copy the look before hiding the source, so the first read sees it as
+      // Google draws it.
+      styleSortButtonLike(btn, source, false);
+      hideNativeCollapseButton(source);
+    }
+  }
+
+  function removeCollapseToggleButton() {
+    const btn = document.getElementById('cpp-collapse-toggle');
+    if (btn) btn.remove();
+    // With our button gone, Google's own control is the only way to collapse.
+    restoreNativeCollapseButton();
+    pruneClassworkToolbar();
+  }
+
+  function ensureCollapseToggleButton() {
+    const toolbar = classworkToolbar();
+    // Without the header row Google's own button is already beside ours.
+    if (!toolbar || toolbar.classList.contains('cpp-toolbar-inline')) {
+      removeCollapseToggleButton();
+      return;
+    }
+
+    let btn = document.getElementById('cpp-collapse-toggle');
+    if (!btn) {
+      btn = document.createElement('button');
+      btn.id = 'cpp-collapse-toggle';
+      btn.className = 'cpp-sort-toggle cpp-collapse-toggle';
+      btn.setAttribute('type', 'button');
+      btn.innerHTML = `<span class="cpp-collapse-glyph"></span><span class="cpp-sort-text">Collapse all</span>`;
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const target = findCollapseAllButton();
+        if (!target) return;
+        target.click();
+        // Google flips its own label between collapse and expand; follow it.
+        window.setTimeout(refreshCollapseButton, 30);
+        window.setTimeout(refreshCollapseButton, 400);
+      });
+    }
+    if (btn.parentElement !== toolbar) toolbar.appendChild(btn);
+    refreshCollapseButton();
   }
 
   let sortButtonStyleSource = null;
@@ -2526,6 +2782,7 @@
     if (btn) btn.remove();
     // Don't keep a reference to a button from a class we have left.
     sortButtonStyleSource = null;
+    pruneClassworkToolbar();
   }
 
   function ensureSortToggleButton() {
@@ -2547,9 +2804,12 @@
       return;
     }
 
+    const toolbar = ensureClassworkToolbar();
     const collapseBtn = findCollapseAllButton();
 
-    if (!collapseBtn) {
+    // Nothing to anchor to: no header row and no "Collapse all" to sit beside.
+    if (!toolbar) {
+      removeSortToggleButton();
       return;
     }
 
@@ -2567,14 +2827,11 @@
       });
     }
 
-    // Place it immediately before "Collapse all" (its tooltip wrapper, if any).
-    const insertTarget =
-      collapseBtn.closest('[data-is-tooltip-wrapper="true"]') ||
-      collapseBtn.closest('[data-is-touch-wrapper="true"]') ||
-      collapseBtn;
-    if (btn.nextElementSibling !== insertTarget) {
-      insertTarget.parentNode.insertBefore(btn, insertTarget);
+    if (!toolbar.classList.contains('cpp-toolbar-inline')) {
+      ensureCollapseToggleButton();
     }
+    if (btn.parentElement !== toolbar) toolbar.appendChild(btn);
+    orderClassworkToolbar(toolbar);
 
     sortButtonStyleSource = collapseBtn;
     refreshSortButton();
@@ -2667,6 +2924,491 @@
       alignLatestPostToMiddle(container, st.items, latestIdx, isReversed);
       st.centered = true;
     }
+  }
+
+  // --- Search: Classwork posts and Create > Reuse post ---------------------
+
+  /**
+   * Two search boxes share one behaviour: text typed into the box filters the
+   * posts it sits above by title and by body. The box at the top of Classwork
+   * filters every topic; the box that appears in the Create > Reuse post
+   * dialog, once a class has been chosen, filters that class's posts. Both
+   * only ever hide elements they own, and put everything back when cleared.
+   */
+  let postSearchRaw = '';
+  let postSearchQuery = '';
+  let postSearchMatches = 0;
+
+  let reuseDialogEl = null;
+  let reuseBarEl = null;
+  let reuseRows = [];
+  let reuseSearchRaw = '';
+  let reuseSearchQuery = '';
+
+  const DIALOG_SELECTOR = '[role="dialog"], [aria-modal="true"]';
+  /** Text that marks a dialog as the reuse-post flow when its rows carry no link. */
+  const REUSE_LABEL_RE =
+    /\breuse post\b|\breuse\b|\bréutiliser\b|\breutilizar\b|\bwiederverwenden\b|\briutilizza\b|\breaproveitar\b|重新使用|再使用/;
+
+  function normalizeQuery(value) {
+    return String(value || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  }
+
+  /** Everything a post can be found by: its title, its body and its labels. */
+  function searchableText(el) {
+    return ((el && el.textContent) || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  }
+
+  function buildSearchBar({ id, placeholder, label, className }) {
+    const bar = document.createElement('div');
+    bar.id = id;
+    bar.className = `cpp-ui cpp-search-bar ${className}`;
+    bar.innerHTML = `
+      <svg class="cpp-search-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z"/></svg>
+      <input class="cpp-search-input" type="search" autocomplete="off" spellcheck="false"
+        aria-label="${label}" placeholder="${placeholder}">
+      <span class="cpp-search-status" role="status" aria-live="polite" hidden></span>
+      <button type="button" class="cpp-search-clear" aria-label="Clear search" title="Clear search" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+      </button>
+    `;
+    return bar;
+  }
+
+  function updateSearchBarChrome(bar, count, hasQuery) {
+    if (!bar) return;
+    const clear = bar.querySelector('.cpp-search-clear');
+    const status = bar.querySelector('.cpp-search-status');
+    if (clear) clear.hidden = !hasQuery;
+    if (!status) return;
+    let text = '';
+    if (hasQuery) {
+      text = count ? (count === 1 ? '1 post' : `${count} posts`) : 'No posts match';
+    }
+    status.hidden = !hasQuery;
+    if (status.textContent !== text) status.textContent = text;
+  }
+
+  function wireSearchBar(bar, onQuery) {
+    const input = bar.querySelector('.cpp-search-input');
+    const clear = bar.querySelector('.cpp-search-clear');
+    if (!input || !clear) return;
+    input.addEventListener('input', () => onQuery(input.value));
+    input.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || !input.value) return;
+      event.preventDefault();
+      event.stopPropagation();
+      input.value = '';
+      onQuery('');
+    });
+    clear.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      input.value = '';
+      onQuery('');
+      input.focus();
+    });
+  }
+
+  // ── Classwork search ──
+
+  function postSearchBar() {
+    return document.getElementById('cpp-search');
+  }
+
+  function searchSectionFor(container) {
+    const section = container.closest('[data-topic-id], section, [role="region"]');
+    if (!section || section === document.body || section === document.documentElement) return null;
+    return section;
+  }
+
+  /**
+   * Hide every post that does not contain the query, and every topic left with
+   * no matches. A topic with matches shows all of them at once, rather than
+   * five at a time, so a hit can never be parked behind the scroll window.
+   */
+  function applyPostSearch(groups) {
+    for (const el of Array.from(document.querySelectorAll(`.${CLASS.searchFiltering}`))) {
+      el.classList.remove(CLASS.searchFiltering);
+    }
+    for (const el of Array.from(document.querySelectorAll(`.${CLASS.searchHidden}`))) {
+      // The reuse dialog runs its own search. Putting its filtered posts back
+      // here would leave that search looking like it does nothing.
+      if (reuseDialogEl && reuseDialogEl.contains(el)) continue;
+      el.classList.remove(CLASS.searchHidden);
+    }
+    for (const el of Array.from(document.querySelectorAll(`.${CLASS.searchEmpty}`))) {
+      el.classList.remove(CLASS.searchEmpty);
+    }
+
+    let matches = 0;
+    const query = postSearchQuery;
+    if (query) {
+      const groupMap = groups || collectGroups(getMainElement());
+      for (const [container, items] of groupMap) {
+        let found = 0;
+        for (const item of items) {
+          if (searchableText(item).includes(query)) found++;
+          else item.classList.add(CLASS.searchHidden);
+        }
+        matches += found;
+        if (found) container.classList.add(CLASS.searchFiltering);
+        const section = searchSectionFor(container);
+        if (section) section.classList.toggle(CLASS.searchEmpty, found === 0);
+      }
+    }
+
+    postSearchMatches = matches;
+    updateSearchBarChrome(postSearchBar(), matches, !!query);
+    return matches;
+  }
+
+  function setPostSearch(value) {
+    postSearchRaw = value;
+    postSearchQuery = normalizeQuery(value);
+    applyPostSearch();
+  }
+
+  function clearPostSearch() {
+    const wasActive = !!postSearchQuery || !!postSearchRaw;
+    postSearchRaw = '';
+    postSearchQuery = '';
+    postSearchMatches = 0;
+    const bar = postSearchBar();
+    if (bar) {
+      const input = bar.querySelector('.cpp-search-input');
+      if (input) input.value = '';
+    }
+    applyPostSearch();
+    // Restore the windows and their controls that the filter stood down.
+    if (wasActive && onClassworkContent()) scheduleScan(0);
+  }
+
+  function removePostSearchBar() {
+    const bar = postSearchBar();
+    if (!bar && !postSearchQuery && !postSearchRaw) return;
+    if (bar) bar.remove();
+    clearPostSearch();
+    pruneClassworkToolbar();
+  }
+
+  /**
+   * The bar rides in the header toolbar beside the tabs, with the Collapse all
+   * and Reverse order buttons. Without that toolbar it is left out rather than
+   * put into the page flow above the posts, where inserting it after load would
+   * shift everything the user has already scrolled to.
+   */
+  function ensureSearchBar() {
+    const toolbar = ensureClassworkToolbar();
+    if (!toolbar) return;
+
+    let bar = postSearchBar();
+    if (!bar) {
+      bar = buildSearchBar({
+        id: 'cpp-search',
+        placeholder: 'Search posts',
+        label: 'Search Classwork posts',
+        className: 'cpp-search-inline',
+      });
+      const input = bar.querySelector('.cpp-search-input');
+      if (input) input.value = postSearchRaw;
+      wireSearchBar(bar, setPostSearch);
+    }
+
+    bar.classList.add('cpp-search-inline');
+    bar.classList.remove('cpp-search-block');
+
+    if (!toolbar.classList.contains('cpp-toolbar-inline')) {
+      ensureCollapseToggleButton();
+    }
+    if (bar.parentElement !== toolbar) toolbar.insertBefore(bar, toolbar.firstElementChild);
+    orderClassworkToolbar(toolbar);
+    updateSearchBarChrome(bar, postSearchMatches, !!postSearchQuery);
+  }
+
+  // ── Create > Reuse post search ──
+
+  /** The row a post link belongs to: the largest subtree holding only that link. */
+  function reuseRowFor(link, scope) {
+    let node = link;
+    while (node.parentElement && node.parentElement !== scope) {
+      const parent = node.parentElement;
+      const hasSiblingLink = Array.from(parent.querySelectorAll('a[href]')).some(
+        (a) => a !== link && WORK_LINK_RE.test(linkPath(a))
+      );
+      if (hasSiblingLink) break;
+      node = parent;
+    }
+    return node;
+  }
+
+  /**
+   * The posts listed in the reuse dialog. Once a class is chosen, Classroom
+   * renders that class's posts as listbox options carrying `data-stream-item-id`
+   * (see the "Select post" dialog); the class picker's own options carry no
+   * stream item id, which is what keeps the box off the "choose a class" step.
+   * Course work links and a reuse-labelled list cover older markup.
+   */
+  /**
+   * The post options of a reuse list. The stream item id marks a post rather
+   * than a class, whether it sits on the option itself or on a node inside it.
+   */
+  function reusePostOptions(scope) {
+    const rows = new Set();
+    for (const marked of Array.from(scope.querySelectorAll('[data-stream-item-id]'))) {
+      const row = marked.closest('[role="option"], [role="listitem"], li') || marked;
+      if (row === scope || !scope.contains(row)) continue;
+      // Rows our own search hid have no box, but they are exactly the rows the
+      // search has to put back when the query is cleared, so they still count.
+      if (!row.getClientRects().length && !row.classList.contains(CLASS.searchHidden)) continue;
+      rows.add(row);
+    }
+    const all = Array.from(rows);
+    // A wrapper that holds another row is a list, not a post.
+    return all.filter((row) => !all.some((other) => other !== row && row.contains(other)));
+  }
+
+  function reusePostRows(dialog) {
+    const listed = reusePostOptions(dialog);
+    if (listed.length) return listed;
+
+    const links = Array.from(dialog.querySelectorAll('a[href]')).filter((a) =>
+      WORK_LINK_RE.test(linkPath(a))
+    );
+    const rows = new Set();
+    if (links.length >= 2) {
+      for (const link of links) {
+        const row = reuseRowFor(link, dialog);
+        if (row && row !== dialog) rows.add(row);
+      }
+      return Array.from(rows);
+    }
+
+    if (!REUSE_LABEL_RE.test(searchableText(dialog))) return [];
+
+    // The class picker opens in the same dialog shell. Its options are classes,
+    // not posts, so it must not get a post search of its own.
+    const listbox = dialog.querySelector('[role="listbox"]');
+    if (dialog.querySelector('[role="option"][data-course-id]')) return [];
+    if (listbox && !/\bposts?\b/i.test(listbox.getAttribute('aria-label') || '')) return [];
+
+    return Array.from(dialog.querySelectorAll('li, [role="listitem"], [role="option"]')).filter(
+      (row) =>
+        !row.querySelector('li, [role="listitem"], [role="option"]') &&
+        row.getClientRects().length > 0 &&
+        searchableText(row).length > 0
+    );
+  }
+
+  /** The deepest element that contains every listed post. */
+  function commonAncestorOf(rows) {
+    if (!rows.length) return null;
+    let node = rows[0];
+    while (node.parentElement) {
+      const parent = node.parentElement;
+      if (rows.every((row) => parent.contains(row))) return parent;
+      node = parent;
+    }
+    return null;
+  }
+
+  /**
+   * Where the box goes: above the list's scroll shell and below the dialog's
+   * heading, so scrolling the posts never carries the box out of view.
+   */
+  function reuseBarAnchor(rows, dialog) {
+    let node = rows[0].closest('[role="listbox"]') || commonAncestorOf(rows);
+    if (!node || node === dialog) return null;
+    while (node.parentElement && node.parentElement !== dialog) {
+      const parent = node.parentElement;
+      if (parent.querySelector('h1, h2, h3, [role="heading"]')) break;
+      node = parent;
+    }
+    return node.parentElement ? { host: node.parentElement, before: node } : null;
+  }
+
+  function findReuseDialog() {
+    const candidates = [];
+    const seen = new Set();
+    const add = (el) => {
+      if (!el || seen.has(el) || !el.getClientRects().length) return;
+      seen.add(el);
+      candidates.push(el);
+    };
+
+    for (const el of Array.from(document.querySelectorAll(DIALOG_SELECTOR))) add(el);
+
+    // Some builds draw the picker inside a plain overlay with no dialog role.
+    // The listbox holding the post options is then the only marker, so its
+    // surroundings are checked too.
+    for (const box of Array.from(document.querySelectorAll('[role="listbox"]'))) {
+      if (!reusePostOptions(box).length) continue;
+      add(box.closest(DIALOG_SELECTOR));
+      add(box.closest('[aria-modal], [role="presentation"], [role="region"]'));
+      add(box.parentElement);
+    }
+
+    for (const dialog of candidates) {
+      if (!dialog.isConnected || !dialog.getClientRects().length) continue;
+      if (reusePostRows(dialog).length >= 1) return dialog;
+    }
+    return null;
+  }
+
+  /**
+   * Every post row the reuse box owns: the rows Classroom lists now plus the
+   * ones we filtered out ourselves. A hidden row has no box on screen, and
+   * forgetting it is what used to leave posts missing after clearing the box.
+   */
+  function collectReuseRows(dialog) {
+    const rows = reusePostRows(dialog);
+    if (dialog !== reuseDialogEl) return rows;
+    for (const row of reuseRows) {
+      if (row !== dialog && row.isConnected && dialog.contains(row) && !rows.includes(row)) {
+        rows.push(row);
+      }
+    }
+    return rows;
+  }
+
+  /** Put back every post our own reuse search hid inside the dialog. */
+  function clearReuseHidden() {
+    if (!reuseDialogEl || !reuseDialogEl.isConnected) return;
+    for (const el of Array.from(reuseDialogEl.querySelectorAll(`.${CLASS.searchHidden}`))) {
+      el.classList.remove(CLASS.searchHidden);
+    }
+  }
+
+  function applyReuseSearch() {
+    if (!reuseBarEl || !reuseBarEl.isConnected) return;
+    let matches = 0;
+    const query = reuseSearchQuery;
+    for (const row of reuseRows) {
+      const hit = !query || searchableText(row).includes(query);
+      row.classList.toggle(CLASS.searchHidden, !hit);
+      if (hit) matches++;
+    }
+    updateSearchBarChrome(reuseBarEl, matches, !!query);
+  }
+
+  function setReuseSearch(value) {
+    reuseSearchRaw = value;
+    reuseSearchQuery = normalizeQuery(value);
+    // Every query starts from the whole list: the posts the last query hid are
+    // put back first, so two searches never stack up and a row we lost track of
+    // is found again by the scan that follows.
+    clearReuseHidden();
+    if (
+      reuseDialogEl &&
+      reuseDialogEl.isConnected &&
+      reuseDialogEl.getClientRects().length
+    ) {
+      reuseRows = collectReuseRows(reuseDialogEl);
+    }
+    applyReuseSearch();
+  }
+
+  function removeReuseSearch() {
+    if (reuseBarEl) reuseBarEl.remove();
+    clearReuseHidden();
+    for (const row of reuseRows) row.classList.remove(CLASS.searchHidden);
+    reuseBarEl = null;
+    reuseDialogEl = null;
+    reuseRows = [];
+    reuseSearchRaw = '';
+    reuseSearchQuery = '';
+  }
+
+  /** The element that scrolls the listed posts, when the list sits in one. */
+  function reuseScrollShell(rows, dialog) {
+    let node = commonAncestorOf(rows);
+    while (node && node !== dialog && node !== document.body && node.parentElement) {
+      if (/(auto|scroll)/.test(getComputedStyle(node).overflowY)) return node;
+      node = node.parentElement;
+    }
+    return null;
+  }
+
+  /**
+   * Put the box above the chosen class's posts, once — then leave it alone.
+   * Measuring a spot again on every re-render moved the box around while the
+   * user typed, which is what made the dialog jump and lose its scroll position.
+   */
+  function syncReuseSearch() {
+    const dialog = findReuseDialog();
+    if (!dialog) {
+      removeReuseSearch();
+      return;
+    }
+
+    // Already set up for this dialog: the box stays exactly where it was put,
+    // and only the rows it filters are kept up to date.
+    if (dialog === reuseDialogEl && reuseBarEl && reuseBarEl.isConnected) {
+      const rows = collectReuseRows(dialog);
+      if (!rows.length) {
+        removeReuseSearch();
+        return;
+      }
+      reuseRows = rows;
+      // Re-apply an active filter only: with no query every row is already
+      // shown, and this keeps the DOM untouched while the user types.
+      if (reuseSearchQuery) applyReuseSearch();
+      return;
+    }
+
+    const rows = collectReuseRows(dialog);
+    if (!rows.length) {
+      removeReuseSearch();
+      return;
+    }
+
+    if (reuseBarEl) reuseBarEl.remove();
+    if (dialog !== reuseDialogEl) {
+      // A dialog that opens later starts with an empty box, and the posts an
+      // earlier query hid in this one are put back.
+      clearReuseHidden();
+      reuseSearchRaw = '';
+      reuseSearchQuery = '';
+    }
+    reuseDialogEl = dialog;
+    reuseBarEl = buildSearchBar({
+      id: 'cpp-reuse-search',
+      placeholder: 'Search posts from this class',
+      label: 'Search posts to reuse',
+      className: 'cpp-search-dialog',
+    });
+    const input = reuseBarEl.querySelector('.cpp-search-input');
+    if (input) input.value = reuseSearchRaw;
+    wireSearchBar(reuseBarEl, setReuseSearch);
+    reuseRows = rows;
+
+    const spot = reuseBarAnchor(rows, dialog);
+    const list = commonAncestorOf(rows);
+    // With no anchor above the list, sit above the list's scroll shell instead
+    // of inside it: inside, the box scrolls out of view and fights the list for
+    // the dialog's scrollbar.
+    const shellEl = spot ? null : reuseScrollShell(rows, dialog);
+    const host = spot
+      ? spot.host
+      : shellEl && shellEl.parentElement
+        ? shellEl.parentElement
+        : list && list.parentElement
+          ? list.parentElement
+          : rows[0].parentElement;
+    const before = spot ? spot.before : shellEl || (list && list.parentElement ? list : rows[0]);
+    if (host && (reuseBarEl.parentElement !== host || reuseBarEl.nextElementSibling !== before)) {
+      host.insertBefore(reuseBarEl, before);
+    }
+    applyReuseSearch();
+  }
+
+  let dialogSearchTimer = 0;
+  function scheduleDialogSearch() {
+    if (dialogSearchTimer) return;
+    dialogSearchTimer = window.setTimeout(() => {
+      dialogSearchTimer = 0;
+      syncReuseSearch();
+    }, 150);
   }
 
   const expansionAttemptsByTopic = new Map();
@@ -3740,7 +4482,13 @@
     // unrelated scan (or a page reload). ensureSortToggleButton() respects the
     // reverseButton switch, so this never resurrects a button the user turned
     // off.
-    if (onClassworkContent()) ensureSortToggleButton();
+    if (onClassworkContent()) {
+      ensureSortToggleButton();
+      ensureSearchBar();
+    }
+    // A dialog opened or grown through a style change only is not seen by the
+    // MutationObserver, so the poll also checks for it.
+    scheduleDialogSearch();
   }
 
   /**
@@ -3865,6 +4613,7 @@
         for (const container of Array.from(activeContainers)) teardown(container);
         removeAllMoveControls();
         removeSortToggleButton();
+        removePostSearchBar();
         return;
       }
 
@@ -3878,6 +4627,8 @@
         // The Reverse order button lives in the global toolbar, outside the
         // parked view, so it always goes away here.
         removeSortToggleButton();
+        // So does the Classwork search box.
+        removePostSearchBar();
         // A different view means these per-topic counters are no longer useful.
         expansionAttemptsByTopic.clear();
         const parkedTopics = document.querySelector('[data-topic-id]');
@@ -3929,6 +4680,11 @@
       } else if (document.querySelector(`.${CLASS.moveControls}`)) {
         removeAllMoveControls();
       }
+
+      // The search box stays put while Classroom re-renders its toolbar, and an
+      // active filter is re-applied to posts that arrived since the last pass.
+      ensureSearchBar();
+      if (postSearchQuery) applyPostSearch(groups);
       reportScan(groups);
     } catch (err) {
       console.error('[Classroom++] scan failed', err);
@@ -4054,6 +4810,9 @@
     const currentPath = location.pathname;
     const currentIsClasswork = isClassworkView();
 
+    // A page-level search belongs to the page it was typed on.
+    if (currentPath !== lastPath) clearPostSearch();
+
     // When the user enters Classwork, or exits and comes back:
     if (currentIsClasswork && (!lastWasClasswork || currentPath !== lastPath)) {
       // Entering Classwork mounts the view fresh, so Classroom fetches that
@@ -4097,6 +4856,12 @@
   }
 
   const observer = new MutationObserver((records) => {
+    // The Reuse post dialog is not a Classwork topic list, so it is tracked on
+    // its own — including while a Classwork load is streaming. Our own search
+    // box and its counter change nothing about the dialog, and rescanning for
+    // it on those mutations made the dialog jump every time the box redrew.
+    if (records.some((record) => !isOurNode(record.target))) scheduleDialogSearch();
+
     // Ignore DOM mutations while dragging posts or while background expansion
     // is streaming batches (triggerAutoExpansion runs a final scan when done).
     if (isDragging || (isExpanding && scrollWindowsEnabled)) return;
@@ -4763,6 +5528,12 @@
     getIsReversed: () => isReversed,
     recenterAllTopics,
     ensureSortToggleButton,
+    ensureSearchBar,
+    applyPostSearch,
+    setPostSearch,
+    clearPostSearch,
+    syncReuseSearch,
+    getPostSearchQuery: () => postSearchQuery,
     reset() {
       for (const container of Array.from(activeContainers)) teardown(container);
     },

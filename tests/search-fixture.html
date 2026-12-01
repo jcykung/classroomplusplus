@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Search - Classroom++ test fixture</title>
+<link rel="stylesheet" href="../src/content.css">
+<style>
+  body { font-family: Arial, sans-serif; margin: 0; padding: 0; }
+  main { max-width: 720px; margin: 0 auto; }
+  .posts { display: flex; flex-direction: column; row-gap: 8px; margin: 0 0 8px; padding: 0; list-style: none; }
+  .post { height: 60px; background: #f1f3f4; border-radius: 8px; overflow: hidden; }
+  .post a { display: block; padding: 6px 12px 0; color: #1a73e8; text-decoration: none; font-size: 14px; }
+  .post-body { padding: 2px 12px 0; font-size: 12px; color: #3c4043; }
+  .stream-header-actions { display: flex; justify-content: flex-end; align-items: center; margin-bottom: 16px; }
+  /* Classroom's header row: the tab strip on the left, icon buttons on the right. */
+  .KEDCCd { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px; border-bottom: 1px solid #dadce0; }
+  .KEDCCd .gb7Jge { display: flex; gap: 16px; }
+  .KEDCCd a { color: #444746; text-decoration: none; font-size: 14px; }
+  .KEDCCd a[aria-label] { color: #0b57d0; box-shadow: inset 0 -2px 0 #0b57d0; padding-bottom: 4px; }
+  #header-actions { display: flex; gap: 8px; }
+  /* The Create > Reuse post dialog, laid out like Classroom's own. */
+  #reuse-dialog {
+    position: fixed; left: 15%; right: 15%; top: 8%;
+    background: #fff; border: 1px solid #dadce0; border-radius: 12px;
+    box-shadow: 0 4px 16px rgba(60, 64, 67, 0.3);
+  }
+  #reuse-dialog .W0JUmd { display: flex; flex-direction: column; }
+  #reuse-dialog h1 { font-size: 18px; margin: 16px 24px 8px; }
+  #reuse-dialog .aHMLCc { display: flex; gap: 12px; font-size: 12px; padding: 8px 24px; color: #5f6368; }
+  #reuse-dialog .cmTiyd { max-height: 220px; overflow: auto; padding: 0 24px; }
+  #reuse-dialog [role="option"] { padding: 8px 0; border-top: 1px solid #eee; }
+  #reuse-dialog .GRvzhf { font-size: 14px; color: #202124; }
+  #reuse-dialog .JZk9qf { font-size: 12px; color: #3c4043; }
+  #reuse-dialog .XDSyOc { display: flex; justify-content: flex-end; padding: 12px 24px; }
+  #results { white-space: pre-wrap; font-family: monospace; padding: 16px; font-size: 14px; }
+</style>
+</head>
+<body>
+<div class="KEDCCd" id="class-header">
+  <div class="WQqwid">
+    <div class="gb7Jge" role="list">
+      <div role="listitem" class="P6qqFf"><a class="wz2Mic" href="/c/877248554559">Stream</a></div>
+      <div role="listitem" class="P6qqFf"><a class="wz2Mic" aria-label="Classwork (selected)" href="/w/877248554559/t/all">Classwork</a></div>
+      <div role="listitem" class="P6qqFf"><a class="wz2Mic" href="/r/877248554559/sort-name">People</a></div>
+      <div role="listitem" class="P6qqFf"><a class="wz2Mic" href="/c/877248554559/gan">Grades</a></div>
+    </div>
+  </div>
+  <div class="YJHsie" id="header-actions">
+    <button type="button" id="header-calendar" aria-label="Calendar">Calendar</button>
+    <button type="button" id="header-drive" aria-label="Google Drive folder">Drive</button>
+    <button type="button" id="class-settings" aria-label="Class settings">Settings</button>
+  </div>
+</div>
+<div role="main">
+  <div class="stream-header-actions">
+    <button id="google-collapse-all" type="button" aria-label="Collapse all topics">
+      <span>Collapse all</span>
+    </button>
+  </div>
+  <section id="topic-bio" data-topic-id="1001">
+    <h2>Cellular Biology</h2>
+    <ol class="posts" id="list-bio" role="list"></ol>
+  </section>
+  <section id="topic-history" data-topic-id="1002">
+    <h2>World History</h2>
+    <ol class="posts" id="list-history" role="list"></ol>
+  </section>
+  <section id="topic-misc" data-topic-id="1003">
+    <h2>Homeroom</h2>
+    <ol class="posts" id="list-misc" role="list"></ol>
+  </section>
+</div>
+
+<div id="reuse-dialog" role="dialog" aria-modal="true" aria-label="Reuse post" style="display: none;">
+  <div class="W0JUmd">
+    <div class="ISy4H">
+      <h1 class="Ea4RVb YVvGBb" id="reuse-heading">Select post (Innovation 10)</h1>
+    </div>
+    <div class="aHMLCc JZk9qf">
+      <div class="XlStVe">Title</div>
+      <div class="NzjwC">Teacher</div>
+      <div class="PiOU2e">Post date</div>
+    </div>
+    <div class="cmTiyd" id="reuse-list-shell">
+      <div class="vgYYId" role="listbox" aria-label="Select a class." id="reuse-listbox"></div>
+    </div>
+    <div class="XDSyOc">
+      <button type="button" id="reuse-submit" disabled>Reuse</button>
+    </div>
+  </div>
+</div>
+
+<div id="results">PENDING</div>
+
+<script>
+function buildPost(listId, i, title, body) {
+  const wrap = document.createElement('li');
+  wrap.className = 'post';
+  wrap.setAttribute('role', 'listitem');
+  wrap.dataset.post = listId + '_' + i;
+  const a = document.createElement('a');
+  a.href = `/w/NTIzX2lk/a/item_${listId}_${i}/details`;
+  a.textContent = title;
+  wrap.appendChild(a);
+  const content = document.createElement('div');
+  content.className = 'post-body';
+  content.textContent = body;
+  wrap.appendChild(content);
+  return wrap;
+}
+
+function fill(listId, posts) {
+  const list = document.getElementById(listId);
+  posts.forEach((p, i) => list.appendChild(buildPost(listId, i, p[0], p[1])));
+}
+
+// 7 posts, so the topic gets a 5-post scroll window.
+fill('list-bio', [
+  ['Photosynthesis lab report', 'Chlorophyll and sunlight'],
+  ['Mitosis worksheet', 'Cell division diagrams'],
+  ['Week 3 assignment', 'Read about mitochondria and energy'],
+  ['Cell quiz', 'Multiple choice'],
+  ['Lab safety contract', 'Signature required'],
+  ['Organelle poster', 'Draw a cell'],
+  ['Diffusion notes', 'Concentration gradients'],
+]);
+// Short topics are searchable too.
+fill('list-history', [
+  ['Industrial Revolution essay', 'Primary sources'],
+  ['Roman Empire map', 'Label the provinces'],
+  ['Field trip form', 'Permission slip required'],
+]);
+fill('list-misc', [
+  ['Club fair', 'Friday lunch'],
+  ['Yearbook photos', 'Bring your best smile'],
+]);
+</script>
+<script src="../src/content.js"></script>
+<script>
+(function () {
+  const lines = [];
+  const ok = (name, cond, detail) => lines.push(`${cond ? 'PASS' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`);
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const waitFor = async (cond, timeout = 4000) => {
+    const start = Date.now();
+    while (Date.now() - start < timeout) {
+      if (cond()) return true;
+      await wait(50);
+    }
+    return cond();
+  };
+  const typeInto = (input, value) => {
+    input.value = value;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const visible = (el) => !!el && el.getClientRects().length > 0 && getComputedStyle(el).display !== 'none';
+  const hidden = (el) => !visible(el);
+  const post = (name) => document.querySelector(`[data-post="${name}"]`);
+  const statusOf = (bar) => {
+    const s = bar && bar.querySelector('.cpp-search-status');
+    return s && !s.hidden ? s.textContent : '';
+  };
+
+  // A class-picker option: same listbox, no stream item id.
+  function classOption(name) {
+    const row = document.createElement('div');
+    row.className = 'thP79c lRaOFf';
+    row.setAttribute('role', 'option');
+    row.setAttribute('data-course-id', '877248554559');
+    row.textContent = name;
+    return row;
+  }
+
+  // A reusable post row, as Classroom renders it once a class is chosen.
+  function reuseRow(title, body) {
+    const row = document.createElement('div');
+    row.className = 'thP79c lRaOFf hFgAsc pGPH1e';
+    row.setAttribute('role', 'option');
+    row.setAttribute('data-stream-item-id', String(691351933900 + title.length));
+    const titleEl = document.createElement('div');
+    titleEl.className = 'GRvzhf YVvGBb';
+    titleEl.textContent = title;
+    const bodyEl = document.createElement('div');
+    bodyEl.className = 'JZk9qf YVvGBb';
+    bodyEl.textContent = body;
+    const metaEl = document.createElement('div');
+    metaEl.className = 'NETtEe JZk9qf YVvGBb';
+    metaEl.textContent = 'Jonathan Kung • Jan 18, 2025';
+    row.append(titleEl, bodyEl, metaEl);
+    return row;
+  }
+
+  async function run() {
+    const api = window.__classroomPlusPlus;
+    ok('test hook exposed', !!api);
+    if (api) api.scan();
+    await wait(200);
+
+    // ── Classwork search ──
+    const headerRow = document.getElementById('class-header');
+    const tabStrip = headerRow && headerRow.querySelector('.WQqwid');
+    const toolbar = document.getElementById('cpp-toolbar');
+    const bar = document.getElementById('cpp-search');
+    const input = bar && bar.querySelector('.cpp-search-input');
+    const collapseProxy = document.getElementById('cpp-collapse-toggle');
+    const reverseBtn = document.getElementById('cpp-sort-toggle');
+    ok('search bar is at the top of the Classwork page', !!bar && !!headerRow && headerRow.contains(bar));
+    ok('the toolbar sits in the header row, next to the tabs',
+      !!toolbar && toolbar.parentElement === headerRow && toolbar.previousElementSibling === tabStrip,
+      toolbar ? `parent=${toolbar.parentElement.className} prev=${toolbar.previousElementSibling.className}` : 'missing');
+    ok('the header toolbar holds the search box', !!toolbar && !!bar && bar.parentElement === toolbar);
+    ok('the header toolbar holds a Collapse all button',
+      !!collapseProxy && !!toolbar && collapseProxy.parentElement === toolbar);
+    ok('the header toolbar holds the Reverse order button',
+      !!reverseBtn && !!toolbar && reverseBtn.parentElement === toolbar);
+    // Google's own icon buttons share this row and must stay exactly as
+    // Google drew them: nothing we add may take their room or hide them.
+    const headerActions = document.getElementById('header-actions');
+    const headerButtons = headerActions ? Array.from(headerActions.querySelectorAll('button')) : [];
+    ok('Google\u2019s header icon buttons are all still on screen',
+      headerButtons.length === 3 &&
+        headerButtons.every((b) => b.getClientRects().length > 0 && getComputedStyle(b).display !== 'none'),
+      headerButtons.map((b) => `${b.id}:${b.getClientRects().length}`).join(','));
+    ok('our toolbar does not take anything out of the header row',
+      !!headerActions && headerActions.parentElement === headerRow && headerActions.children.length === 3,
+      headerActions ? `${headerActions.children.length} buttons` : 'missing');
+    ok('the header toolbar is search, Collapse all, Reverse order',
+      !!toolbar &&
+        toolbar.children.length === 3 &&
+        toolbar.children[0] === bar &&
+        toolbar.children[1] === collapseProxy &&
+        toolbar.children[2] === reverseBtn,
+      toolbar ? Array.from(toolbar.children).map((c) => c.id).join(',') : 'missing');
+    ok('the Collapse all button mirrors Google\u2019s label',
+      !!collapseProxy && collapseProxy.textContent.trim() === 'Collapse all',
+      collapseProxy && collapseProxy.textContent.trim());
+    ok('the Collapse all button has an icon',
+      !!collapseProxy && !!collapseProxy.querySelector('svg.cpp-sort-icon'),
+      collapseProxy && collapseProxy.innerHTML.replace(/\s+/g, ' ').slice(0, 90));
+    ok('search bar has an input', !!input && input.tagName === 'INPUT');
+    ok('search bar is our own UI', !!bar && bar.classList.contains('cpp-ui'));
+    ok('search bar starts with no query', !!input && input.value === '' && statusOf(bar) === '',
+      `value="${input && input.value}" status="${statusOf(bar)}"`);
+    ok('bio topic is a 5-post scroll window before searching',
+      document.getElementById('list-bio').classList.contains('cpp-scroll-window'));
+
+    if (input) typeInto(input, 'mitochondria');
+    // The match is in the post body, not its title.
+    ok('a body match stays visible', await waitFor(() => visible(post('list-bio_2'))));
+    ok('non-matching posts are hidden', hidden(post('list-bio_0')) && hidden(post('list-misc_0')),
+      `bio0 display=${getComputedStyle(post('list-bio_0')).display}`);
+    ok('the matched topic says how many posts matched', statusOf(bar) === '1 post', statusOf(bar));
+    ok('a matched topic drops the 5-post window so the hit is on screen',
+      document.getElementById('list-bio').classList.contains('cpp-search-filtering') &&
+        getComputedStyle(document.getElementById('list-bio')).maxHeight === 'none',
+      getComputedStyle(document.getElementById('list-bio')).maxHeight);
+    ok('topics without a match are hidden',
+      hidden(document.getElementById('topic-history')) && hidden(document.getElementById('topic-misc')));
+
+    if (input) typeInto(input, 'photosynthesis');
+    await waitFor(() => visible(post('list-bio_0')));
+    ok('a title match is found', visible(post('list-bio_0')));
+    ok('a title match reports one post', statusOf(bar) === '1 post', statusOf(bar));
+
+    if (input) typeInto(input, 'permission slip');
+    await waitFor(() => visible(post('list-history_2')));
+    ok('a phrase in the body finds its post', visible(post('list-history_2')));
+    ok('a short topic with a match is shown in full',
+      visible(document.getElementById('topic-history')) &&
+        hidden(document.getElementById('list-history_0')),
+      `topic display=${getComputedStyle(document.getElementById('topic-history')).display}`);
+
+    if (input) typeInto(input, 'zzzz');
+    await waitFor(() => statusOf(bar) === 'No posts match');
+    ok('no matches is reported', statusOf(bar) === 'No posts match', statusOf(bar));
+    ok('no matches hides every topic',
+      Array.from(document.querySelectorAll('[role="main"] section')).every(hidden));
+
+    const clearBtn = bar && bar.querySelector('.cpp-search-clear');
+    ok('the clear button is offered while searching', !!clearBtn && !clearBtn.hidden);
+    if (clearBtn) clearBtn.click();
+    await waitFor(() => visible(post('list-bio_0')));
+    ok('the clear button restores every post',
+      !document.querySelector('.cpp-search-hidden') && !document.querySelector('.cpp-search-empty'));
+    ok('the clear button empties the box', !!input && input.value === '', input && input.value);
+    ok('the topic windows are back after clearing',
+      document.getElementById('list-bio').classList.contains('cpp-scroll-window') &&
+        !document.getElementById('list-bio').classList.contains('cpp-search-filtering'));
+
+    if (input) {
+      typeInto(input, 'revolution');
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    }
+    await waitFor(() => visible(post('list-bio_0')));
+    ok('Escape clears the search', !!input && input.value === '' && !document.querySelector('.cpp-search-hidden'),
+      input && input.value);
+
+    // The header's Collapse all drives Google's own control, and follows its
+    // collapse/expand label.
+    const googleCollapse = document.getElementById('google-collapse-all');
+    let collapseClicks = 0;
+    googleCollapse.addEventListener('click', () => {
+      collapseClicks++;
+      googleCollapse.querySelector('span').textContent =
+        googleCollapse.querySelector('span').textContent === 'Collapse all' ? 'Expand all' : 'Collapse all';
+    });
+    if (collapseProxy) collapseProxy.click();
+    ok('the header Collapse all clicks Google\u2019s own control', collapseClicks === 1, `${collapseClicks} click(s)`);
+    await wait(500);
+    ok('the header Collapse all follows Google\u2019s collapse/expand label',
+      !!collapseProxy && collapseProxy.textContent.trim() === 'Expand all',
+      collapseProxy && collapseProxy.textContent.trim());
+    ok('the Collapse all icon follows Google\u2019s state',
+      !!collapseProxy && collapseProxy.querySelectorAll('svg').length === 1 &&
+        !!collapseProxy.querySelector('.cpp-collapse-glyph'),
+      collapseProxy && collapseProxy.innerHTML.replace(/\s+/g, ' ').slice(0, 90));
+    // Google's own control is replaced by ours in the header: it keeps its box
+    // (our button reads its label) but is not visible or clickable.
+    ok('Google\u2019s own Collapse all is hidden while ours is shown',
+      googleCollapse.classList.contains('cpp-native-collapse-hidden') &&
+        getComputedStyle(googleCollapse).opacity === '0' &&
+        googleCollapse.getClientRects().length > 0,
+      `class="${googleCollapse.className}" rects=${googleCollapse.getClientRects().length}`);
+    ok('Google\u2019s own Collapse all label is still readable',
+      googleCollapse.textContent.trim() === 'Expand all',
+      googleCollapse.textContent.trim());
+
+    // ── Create > Reuse post search ──
+    const dialog = document.getElementById('reuse-dialog');
+    api.syncReuseSearch();
+    ok('no reuse search while no dialog is open', !document.getElementById('cpp-reuse-search'));
+
+    // Step 1: the dialog is open, but the user is still choosing a class.
+    // Those options are listbox options too, so only the stream item id keeps
+    // the box off this step.
+    const listbox = document.getElementById('reuse-listbox');
+    const shell = document.getElementById('reuse-list-shell');
+    dialog.style.display = '';
+    listbox.append(classOption('Innovation 10 (Class of 2025)'), classOption('Biology 11'));
+    await wait(250);
+    api.syncReuseSearch();
+    ok('no reuse search while the class picker is showing',
+      !document.getElementById('cpp-reuse-search'),
+      `${listbox.children.length} class options in the listbox`);
+
+    // Step 2: a class is chosen and its posts are listed.
+    listbox.textContent = '';
+    listbox.setAttribute('aria-label', 'Select a post.');
+    listbox.append(
+      reuseRow('Photosynthesis quiz', 'Multiple choice'),
+      reuseRow('Industrial Revolution essay', 'Primary sources'),
+      reuseRow('Lab safety contract', 'Signature required')
+    );
+    const rows = Array.from(listbox.children);
+    const rBarAppeared = await waitFor(() => !!document.getElementById('cpp-reuse-search'));
+    const rBar = document.getElementById('cpp-reuse-search');
+    const rInput = rBar && rBar.querySelector('.cpp-search-input');
+    ok('reuse search appears once a class is chosen', rBarAppeared && !!rBar);
+    ok('reuse search sits above the list, not inside its scroll shell',
+      !!rBar && rBar.nextElementSibling === shell && !shell.contains(rBar));
+    ok('reuse search is inside the reuse dialog', !!rBar && dialog.contains(rBar));
+    ok('reuse search starts empty', !!rInput && rInput.value === '' && statusOf(rBar) === '',
+      `value="${rInput && rInput.value}" status="${statusOf(rBar)}"`);
+
+    if (rInput) typeInto(rInput, 'revolution');
+    await waitFor(() => hidden(rows[0]));
+    ok('reuse search filters by post title', hidden(rows[0]) && visible(rows[1]));
+    ok('reuse search counts the matches', statusOf(rBar) === '1 post', statusOf(rBar));
+
+    if (rInput) typeInto(rInput, 'signature');
+    await waitFor(() => hidden(rows[1]));
+    ok('reuse search filters by post content', visible(rows[2]) && hidden(rows[0]));
+
+    // A second query replaces the first instead of stacking on top of it: the
+    // post the first query hid comes back for a query it matches.
+    if (rInput) typeInto(rInput, 'quiz');
+    await waitFor(() => visible(rows[0]));
+    ok('a new search starts over instead of stacking on the last one',
+      visible(rows[0]) && hidden(rows[1]) && hidden(rows[2]),
+      rows.map((r) => (visible(r) ? 'shown' : 'hidden')).join(','));
+    ok('reuse search keeps one box, in one place, across rescans',
+      document.getElementById('cpp-reuse-search') === rBar && rBar.nextElementSibling === shell,
+      `same=${document.getElementById('cpp-reuse-search') === rBar}` &&
+        ` next=${rBar.nextElementSibling && rBar.nextElementSibling.className}`);
+
+    if (rInput) typeInto(rInput, 'signature');
+    await waitFor(() => hidden(rows[1]));
+    ok('a search after another still filters the whole list',
+      visible(rows[2]) && hidden(rows[0]) && hidden(rows[1]),
+      rows.map((r) => (visible(r) ? 'shown' : 'hidden')).join(','));
+
+    // A scan runs while the filter is on. It must keep track of the rows it
+    // hid, or clearing the box later would leave those posts hidden forever.
+    api.syncReuseSearch();
+    await wait(120);
+    api.syncReuseSearch();
+    ok('a rescan while filtering still knows every post',
+      hidden(rows[0]) && hidden(rows[1]) && visible(rows[2]),
+      rows.map((r) => (visible(r) ? 'shown' : 'hidden')).join(','));
+
+    const rClear = rBar && rBar.querySelector('.cpp-search-clear');
+    if (rClear) rClear.click();
+    await waitFor(() => visible(rows[0]));
+    ok('clearing reuse search restores every post',
+      !document.querySelector('.cpp-search-hidden') && rows.every(visible));
+
+    if (rInput) typeInto(rInput, 'zzzz');
+    await waitFor(() => statusOf(rBar) === 'No posts match');
+    ok('reuse search reports no matches', statusOf(rBar) === 'No posts match', statusOf(rBar));
+    ok('no reuse match hides every post', rows.every(hidden));
+
+    listbox.textContent = '';
+    const rBarGone = await waitFor(() => !document.getElementById('cpp-reuse-search'));
+    ok('reuse search goes away with the posts list', rBarGone);
+
+    // A closed dialog must never leave the box behind.
+    listbox.append.apply(listbox, rows);
+    await waitFor(() => !!document.getElementById('cpp-reuse-search'));
+    dialog.style.display = 'none';
+    api.syncReuseSearch();
+    ok('closing the dialog removes reuse search', !document.getElementById('cpp-reuse-search'));
+
+    // Some builds draw the picker in a plain overlay with no dialog role, and
+    // put the stream item id on a node inside the row rather than the row.
+    const plainOverlay = document.createElement('div');
+    plainOverlay.id = 'plain-overlay';
+    plainOverlay.style.cssText = 'position: fixed; left: 10%; right: 10%; top: 10%; background: #fff;';
+    const plainBox = document.createElement('div');
+    plainBox.setAttribute('role', 'listbox');
+    plainBox.setAttribute('aria-label', 'Select a post.');
+    ['Photosynthesis quiz', 'Lab safety contract'].forEach((title, i) => {
+      const row = document.createElement('div');
+      row.setAttribute('role', 'option');
+      const titleEl = document.createElement('div');
+      titleEl.textContent = title;
+      titleEl.setAttribute('data-stream-item-id', String(693000000000 + i));
+      row.appendChild(titleEl);
+      plainBox.appendChild(row);
+    });
+    plainOverlay.appendChild(plainBox);
+    document.body.appendChild(plainOverlay);
+    api.syncReuseSearch();
+    const plainBar = document.getElementById('cpp-reuse-search');
+    ok('reuse search appears in an overlay without a dialog role',
+      !!plainBar && plainOverlay.contains(plainBar));
+    ok('reuse search sits above the plain overlay\u2019s list',
+      !!plainBar && plainBar.nextElementSibling === plainBox);
+    if (plainBar) typeInto(plainBar.querySelector('.cpp-search-input'), 'safety');
+    await waitFor(() => plainBox.children[0].classList.contains('cpp-search-hidden'));
+    ok('reuse search filters a list whose ids sit inside each row',
+      plainBox.children[0].classList.contains('cpp-search-hidden') &&
+        !plainBox.children[1].classList.contains('cpp-search-hidden'));
+    plainOverlay.remove();
+    api.syncReuseSearch();
+    ok('reuse search goes away with the plain overlay', !document.getElementById('cpp-reuse-search'));
+
+    const failed = lines.filter((l) => l.startsWith('FAIL')).length;
+    lines.push(failed === 0 ? 'ALL TESTS PASSED' : `${failed} TEST(S) FAILED`);
+    document.getElementById('results').textContent = lines.join('\n');
+  }
+
+  if (document.readyState === 'complete') {
+    setTimeout(run, 1200);
+  } else {
+    window.addEventListener('load', () => setTimeout(run, 1200));
+  }
+})();
+</script>
+</body>
+</html>

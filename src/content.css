@@ -167,6 +167,183 @@
   flex: none;
 }
 
+/* ── Classwork header toolbar: search, Collapse all, Reverse order ────────── */
+
+/* Sits in the row that holds the tabs, right after them, so it never moves when
+ * Google redraws the toolbar above the topics. */
+.cpp-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+}
+
+.cpp-toolbar:not(.cpp-toolbar-inline) {
+  margin-right: auto;
+  padding-left: 8px;
+}
+
+/* Older markup without a tab row: share the row with "Collapse all". */
+.cpp-toolbar-inline {
+  margin-right: 0;
+}
+
+/* Sized to be useful but never to crowd out Classroom's own header buttons:
+ * it takes a fixed slot, shrinks when the row is tight and never grows. */
+.cpp-toolbar .cpp-search-bar {
+  flex: 0 1 200px;
+  width: 200px;
+  min-width: 0;
+  max-width: 240px;
+  margin: 0;
+}
+
+.cpp-toolbar .cpp-sort-toggle {
+  margin: 0;
+  flex: none;
+}
+
+/* The icon of the Collapse all button, sized like the Reverse order icon. */
+.cpp-collapse-glyph {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+
+/* Google's own "Collapse all" once our header button stands in for it. It stays
+ * exactly where Google laid it out — pulling it out of the flow could shift or
+ * clip whatever sits beside it, including Classroom's own header buttons — but
+ * is invisible and cannot be clicked. Our button still reads its label and look. */
+.cpp-native-collapse-hidden {
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+/* ── Search: Classwork toolbar and the Reuse post dialog ─────────────────── */
+
+.cpp-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  min-width: 180px;
+  height: 36px;
+  padding: 0 4px 0 12px;
+  border: 1px solid #dadce0;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #3c4043;
+  font-family: "Google Sans", "Google Sans Text", Roboto, Arial, sans-serif;
+  font-size: 14px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.cpp-search-bar:focus-within {
+  border-color: #0b57d0;
+  box-shadow: 0 0 0 1px #0b57d0;
+}
+
+/* In Classroom's header row, to the left of "Collapse all". */
+.cpp-search-inline {
+  flex: 0 1 200px;
+  min-width: 0;
+  max-width: 240px;
+  margin: 0 8px 0 0;
+}
+
+/* Above the first topic when there is no toolbar to sit in. */
+.cpp-search-block {
+  width: 100%;
+  max-width: 640px;
+  margin: 0 0 12px;
+}
+
+/* In the Create > Reuse post dialog, above the chosen class's posts. */
+.cpp-search-dialog {
+  flex: none;
+  align-self: stretch;
+  width: auto;
+  margin: 8px 24px 12px;
+}
+
+.cpp-search-icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: #5f6368;
+}
+
+.cpp-search-input {
+  appearance: none;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.cpp-search-input::-webkit-search-cancel-button,
+.cpp-search-input::-webkit-search-decoration {
+  display: none;
+}
+
+.cpp-search-status {
+  color: #5f6368;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.cpp-search-clear {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #5f6368;
+  cursor: pointer;
+  flex: none;
+}
+
+.cpp-search-clear:hover {
+  background: rgba(60, 64, 67, 0.1);
+}
+
+.cpp-search-clear svg {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
+}
+
+/* The rules above set display on the buttons, so [hidden] needs to win. */
+.cpp-search-bar [hidden] {
+  display: none !important;
+}
+
+/* While a search runs, a topic with matches shows every match at once instead
+ * of five posts at a time, so a hit is never parked behind the scroll window. */
+.cpp-scroll-window.cpp-search-filtering {
+  max-height: none !important;
+  height: auto !important;
+  overflow: visible !important;
+}
+
+.cpp-search-hidden,
+.cpp-search-empty {
+  display: none !important;
+}
+
 /* ── Loading overlay ────────────────────────────────────────────────────── */
 
 /* A small status pill, never a modal: the Classwork page stays fully visible

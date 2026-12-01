@@ -49,8 +49,8 @@ CLASSWORK LAYOUT
   them off and Classwork keeps Google's own truncated lists, with each topic still behind
   "View more".
 • "View all" / "View fewer" expands a topic in place.
-• A "Reverse order" button next to Classroom's own "Collapse all" flips the order of posts
-  in every topic.
+• A toolbar at the top of Classwork, beside the tabs, holds a search box, a "Collapse all"
+  button and a "Reverse order" button that flips the order of posts in every topic.
 • Hover any post for an up arrow, a down arrow and a topic dot beside it: step the post up or
   down (the ends wrap around) or send it to another topic from the dot's picker, with a slide
   animation instead of dragging.

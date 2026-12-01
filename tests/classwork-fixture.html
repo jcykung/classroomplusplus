@@ -461,8 +461,11 @@ new MutationObserver(() => {
     const sortBtn = document.getElementById('cpp-sort-toggle');
     const collapseAllBtn = document.getElementById('google-collapse-all');
     ok('sort toggle button created', !!sortBtn);
+    const toolbarEl = sortBtn && sortBtn.closest('#cpp-toolbar');
     ok('sort toggle button placed to the left of Collapse all',
-      !!sortBtn && sortBtn.nextElementSibling === collapseAllBtn);
+      !!toolbarEl && toolbarEl.nextElementSibling === collapseAllBtn);
+    ok('sort toggle button shares the toolbar with the search box',
+      !!toolbarEl && !!toolbarEl.querySelector('#cpp-search'));
     ok('sort button is anchored to the on-screen Collapse all, not a parked class',
       !!sortBtn && sortBtn.getClientRects().length > 0,
       sortBtn ? `${sortBtn.getClientRects().length} box(es)` : 'missing');
