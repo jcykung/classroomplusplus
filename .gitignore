@@ -6,3 +6,6 @@ dist/
 
 # Local reference captures of live Classroom pages (contain real names)
 classroom-feed.html
+
+# Debug Chrome profile (tools/debug-chrome.sh)
+.chrome-debug-profile/

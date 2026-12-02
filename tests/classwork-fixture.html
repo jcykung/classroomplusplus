@@ -127,18 +127,20 @@ function buildPost(listId, i, nested, isDraft) {
   }
   return wrap;
 }
-function fill(id, count, nested, draftStartIndex) {
+function fill(id, count, nested, draftStartIndex, draftCountFirst = 0) {
   const list = document.getElementById(id);
   for (let i = 0; i < count; i++) {
-    const isDraft = typeof draftStartIndex === 'number' && i >= draftStartIndex;
+    const isDraft =
+      i < draftCountFirst || (typeof draftStartIndex === 'number' && i >= draftStartIndex);
     list.appendChild(buildPost(id, i, nested, isDraft));
   }
 }
-// list-1 has 8 posts: 5 published (0-4), followed by 3 drafts (5-7).
-// The latest published post is index 4.
-// Middle alignment should make index 4 the 3rd post of 5 visible (index 2 at top).
-fill('list-1', 8, false, 5);
-// list-2 has 12 published posts. Latest is index 11.
+// Classroom lists topic items newest first. list-1 has 8 posts: 3 drafts (0-2,
+// the newest, still unpublished) followed by 5 published posts (3-7).
+// The most recent published post is index 3, and the two drafts above it let it
+// sit in the middle of the window (index 1 at the top).
+fill('list-1', 8, false, undefined, 3);
+// list-2 has 12 published posts, so its most recent one is at the very top.
 fill('list-2', 12, false);
 // list-3 has 3 posts (under 5, untouched).
 fill('list-3', 3, false);
@@ -236,14 +238,15 @@ new MutationObserver(() => {
     ok('list-1 scrollable beyond window', list1.scrollHeight > list1.clientHeight + 10,
       `scrollHeight=${list1.scrollHeight} clientHeight=${list1.clientHeight}`);
 
-    // 2. Draft detection & Middle Alignment on latest post (not drafts)
-    // list-1 has 8 items: 0..4 published, 5..7 drafts. Latest is index 4.
-    // 3rd of 5 visible means index 2 should be at the top of the scroll!
+    // 2. Draft detection & centring on the most recent post
+    // list-1 has 8 items: drafts 0..2 (newest, unpublished) then published 3..7.
+    // The most recent published post is index 3; the drafts above it put index 1
+    // at the top, so that post is the 3rd of the 5 visible.
     const latest1 = api.findLatestPostIndex(Array.from(list1.children));
-    ok('list-1 latest published post is index 4', latest1 === 4, `got index ${latest1}`);
-    const post2 = list1.children[2];
+    ok('list-1 most recent published post is index 3', latest1 === 3, `got index ${latest1}`);
+    const post2 = list1.children[1];
     const post2Top = post2.offsetTop;
-    ok('list-1 aligned so latest post is 3rd of 5 (post 2 at top)',
+    ok('list-1 centres the most recent post (index 1 at the top)',
       approx(list1.scrollTop, post2Top, 3),
       `scrollTop=${list1.scrollTop}, post2.offsetTop=${post2Top}`);
 
@@ -265,7 +268,7 @@ new MutationObserver(() => {
       !!labelSpan1 && labelSpan1.textContent === 'View fewer');
     ok('list-1 aria-expanded true', !!btn1 && btn1.getAttribute('aria-expanded') === 'true');
 
-    // 4. Collapse restores 5 posts window and re-aligns to middle
+    // 4. Collapse restores the 5-post window and centres the latest post again
     if (btn1) btn1.click();
     ok('list-1 collapsed class restored', !list1.classList.contains('cpp-expanded'));
     ok('list-1 window height after collapse', approx(list1.clientHeight, expectH, 3),
@@ -274,19 +277,29 @@ new MutationObserver(() => {
       approx(list1.scrollTop, post2Top, 3),
       `scrollTop=${list1.scrollTop}, post2.offsetTop=${post2Top}`);
 
-    // 5. Topic Two (All Published, 12 items). Latest is index 11.
+    // 5. Topic Two (All Published, 12 items). Newest first, so index 0 is the
+    // most recent post and nothing sits above it to centre it against.
     ok('list-2 enhanced', list2.classList.contains('cpp-scroll-window'));
     const latest2 = api.findLatestPostIndex(Array.from(list2.children));
-    ok('list-2 latest post is index 11', latest2 === 11, `got index ${latest2}`);
-    // Latest index 11 is 3rd of 5 -> index 9 target, but without tail space gap it stops flush at bottom
+    ok('list-2 most recent post is index 0', latest2 === 0, `got index ${latest2}`);
     const maxScroll2 = list2.scrollHeight - list2.clientHeight;
-    ok('list-2 stops flush at bottom without gap',
-      approx(list2.scrollTop, maxScroll2, 3),
-      `scrollTop=${list2.scrollTop}, maxScroll=${maxScroll2}`);
+    ok('list-2 opens on its most recent post at the top',
+      list2.scrollTop === 0,
+      `scrollTop=${list2.scrollTop}`);
     const btn2 = list2.nextElementSibling && list2.nextElementSibling.querySelector('.cpp-toggle');
     const labelSpan2 = btn2 && btn2.querySelector('.cpp-toggle-text');
     ok('list-2 toggle label is View all (12)',
       !!labelSpan2 && labelSpan2.textContent === 'View all (12)');
+
+    // 5b. Classroom can re-render a finished topic's list, which drops it
+    // somewhere else on an older post. The most recent post has to be back in
+    // view, even though the post count did not change.
+    list2.scrollTop = maxScroll2;
+    api.scan();
+    ok('list-2 returns to its most recent post after a re-render moved it',
+      list2.scrollTop <= 3 && approx(list2.children[0].getBoundingClientRect().top,
+        list2.getBoundingClientRect().top, 3),
+      `scrollTop=${list2.scrollTop}, newest top offset=${Math.round(list2.children[0].getBoundingClientRect().top - list2.getBoundingClientRect().top)}`);
 
     // 6. Navigation reset: resetAllToDefault() collapses expanded topics
     if (btn1) btn1.click(); // re-expand list-1
@@ -1127,6 +1140,36 @@ new MutationObserver(() => {
     ok('a post can be moved into an emptied topic',
       list3.children.length === 1 && list3.contains(refillPost),
       `list3=${list3.children.length} contains=${list3.contains(refillPost)}`);
+
+    // 25. The most recent post sits in the middle when at least two newer
+    // drafts are above it, and as high as the scroll allows when fewer are.
+    const addFitSection = (id, heading, count, draftCountFirst) => {
+      const section = document.createElement('section');
+      section.setAttribute('data-topic-id', id);
+      const h2 = document.createElement('h2');
+      h2.textContent = heading;
+      const list = document.createElement('ol');
+      list.setAttribute('role', 'list');
+      for (let i = 0; i < count; i++) {
+        list.appendChild(buildPost(`list-${id}`, i, false, i < draftCountFirst));
+      }
+      section.appendChild(h2);
+      section.appendChild(list);
+      mainEl.appendChild(section);
+      return list;
+    };
+
+    const fitList = addFitSection('99999999', 'Four newer drafts', 10, 4);
+    api.scan();
+    ok('four newer drafts centre the most recent published post',
+      approx(fitList.scrollTop, fitList.children[2].offsetTop, 3),
+      `scrollTop=${fitList.scrollTop}, want=${fitList.children[2].offsetTop}`);
+
+    const oneDraftList = addFitSection('99999998', 'One newer draft', 8, 1);
+    api.scan();
+    ok('one newer draft puts the most recent published post at the top of the window',
+      approx(oneDraftList.scrollTop, oneDraftList.children[1].offsetTop, 3),
+      `scrollTop=${oneDraftList.scrollTop}, want=${oneDraftList.children[1].offsetTop}`);
 
     const failed = lines.filter((l) => l.startsWith('FAIL')).length;
     lines.push(failed === 0 ? 'ALL TESTS PASSED' : `${failed} TEST(S) FAILED`);

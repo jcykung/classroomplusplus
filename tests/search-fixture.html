@@ -216,6 +216,7 @@ fill('list-misc', [
     const input = bar && bar.querySelector('.cpp-search-input');
     const collapseProxy = document.getElementById('cpp-collapse-toggle');
     const reverseBtn = document.getElementById('cpp-sort-toggle');
+    const selectBtn = document.getElementById('cpp-select-toggle');
     ok('search bar is on the Classwork page', !!bar && !!toolbar && toolbar.contains(bar));
     // Our controls float in a panel of their own. Joining Classroom's header
     // row — even shrink-to-fit — took the room its own buttons needed.
@@ -255,6 +256,8 @@ fill('list-misc', [
       !!collapseProxy && !!toolbar && collapseProxy.parentElement === toolbar);
     ok('the toolbar panel holds the Reverse order button',
       !!reverseBtn && !!toolbar && reverseBtn.parentElement === toolbar);
+    ok('the toolbar panel holds the Select button',
+      !!selectBtn && !!toolbar && selectBtn.parentElement === toolbar);
     // Google's own icon buttons share this row and must stay exactly as
     // Google drew them: nothing we add may take their room or hide them.
     const headerActions = document.getElementById('header-actions');
@@ -293,9 +296,9 @@ fill('list-misc', [
     ok('our panel fits the window without clipping its controls',
       !!toolbar && toolbar.scrollWidth <= toolbar.clientWidth + 1,
       toolbar && `${toolbar.clientWidth}/${toolbar.scrollWidth}`);
-    ok('all three of our controls stay on screen',
-      [bar, collapseProxy, reverseBtn].every((el) => !!el && el.getBoundingClientRect().width > 0),
-      [bar, collapseProxy, reverseBtn]
+    ok('all four of our controls stay on screen',
+      [bar, selectBtn, collapseProxy, reverseBtn].every((el) => !!el && el.getBoundingClientRect().width > 0),
+      [bar, selectBtn, collapseProxy, reverseBtn]
         .map((el) => (el ? Math.round(el.getBoundingClientRect().width) : 'missing'))
         .join(','));
     // In a row with no room for the labels, the icons are what is left, so the
@@ -306,12 +309,16 @@ fill('list-misc', [
       !reverseLabelsHidden ||
         (!!reverseBtn.getAttribute('aria-label') && !!reverseBtn.title),
       reverseBtn && `hidden=${reverseLabelsHidden} title="${reverseBtn.title}"`);
-    ok('the panel is search, Collapse all, Reverse order',
+    // Select is the mode toggle, so it closes the row; Delete joins it just
+    // before, hidden until a post is ticked.
+    ok('the panel is search, Collapse all, Reverse order, Delete, Select',
       !!toolbar &&
-        toolbar.children.length === 3 &&
+        toolbar.children.length === 5 &&
         toolbar.children[0] === bar &&
         toolbar.children[1] === collapseProxy &&
-        toolbar.children[2] === reverseBtn,
+        toolbar.children[2] === reverseBtn &&
+        toolbar.children[3] === document.getElementById('cpp-delete-posts') &&
+        toolbar.children[4] === selectBtn,
       toolbar ? Array.from(toolbar.children).map((c) => c.id).join(',') : 'missing');
     ok('the Collapse all button mirrors Google\u2019s label',
       !!collapseProxy && collapseProxy.textContent.trim() === 'Collapse all',
@@ -325,6 +332,74 @@ fill('list-misc', [
       `value="${input && input.value}" status="${statusOf(bar)}"`);
     ok('bio topic is a 5-post scroll window before searching',
       document.getElementById('list-bio').classList.contains('cpp-scroll-window'));
+
+    // The island belongs to the All topics view. Classroom's topic filter can
+    // be a native <select>; choosing one topic takes the whole-class controls
+    // away, and choosing All topics brings them back.
+    const topicFilter = document.createElement('select');
+    topicFilter.setAttribute('aria-label', 'Filter by topic');
+    topicFilter.innerHTML =
+      '<option value="all" selected>All topics</option>' +
+      '<option value="bio">Cellular Biology</option>';
+    document.body.appendChild(topicFilter);
+    api.scan();
+    await wait(150);
+    ok('the island is shown while All topics is selected',
+      !!toolbar && !toolbar.hidden && toolbar.getClientRects().length > 0);
+    topicFilter.value = 'bio';
+    api.scan();
+    await waitFor(() => !!toolbar && toolbar.hidden, 2000);
+    ok('the island steps aside when a single topic is selected',
+      !!toolbar && toolbar.hidden && toolbar.getClientRects().length === 0,
+      toolbar && `hidden=${toolbar.hidden} boxes=${toolbar.getClientRects().length}`);
+    topicFilter.value = 'all';
+    api.scan();
+    await waitFor(() => !!toolbar && !toolbar.hidden, 2000);
+    ok('the island comes back when All topics is selected again',
+      !!toolbar && !toolbar.hidden && toolbar.getClientRects().length > 0);
+    topicFilter.remove();
+    api.scan();
+    await wait(150);
+
+    // Classroom's own filter is a Material combobox. Its menu stays in the DOM
+    // while closed and hidden, so the selected option has no rendered box at
+    // all. The island still has to notice that a single topic is chosen.
+    const materialFilter = document.createElement('div');
+    materialFilter.innerHTML =
+      '<div role="combobox" aria-haspopup="listbox" aria-controls="cpp-test-topic-menu" ' +
+        'aria-expanded="false" aria-labelledby="cpp-test-topic-label">' +
+        '<span id="cpp-test-topic-label" hidden>Topic filter</span>' +
+        '<span jsname="Fb0Bif">References</span>' +
+      '</div>' +
+      '<div style="display:none">' +
+        '<ul role="listbox" id="cpp-test-topic-menu" aria-label="Topic filter menu">' +
+          '<li role="option" data-value="all" aria-selected="false"><span><span>All topics</span></span></li>' +
+          '<li role="option" data-value="877248554565" aria-selected="true"><span><span>References</span></span></li>' +
+        '</ul>' +
+      '</div>';
+    document.body.appendChild(materialFilter);
+    if (api) api.scan();
+    const hiddenForClosedMenu = await waitFor(() => !!toolbar && toolbar.hidden, 2000);
+    ok('a single topic chosen in Classroom\u2019s combobox hides the island even while its menu is closed',
+      hiddenForClosedMenu && toolbar.getClientRects().length === 0,
+      toolbar && `hidden=${toolbar.hidden} boxes=${toolbar.getClientRects().length}`);
+    ok('the move overlay is hidden on that single-topic view too',
+      document.querySelectorAll('.cpp-move-controls').length === 0,
+      `got ${document.querySelectorAll('.cpp-move-controls').length}`);
+    const materialOptions = materialFilter.querySelectorAll('[role="option"]');
+    materialOptions[0].setAttribute('aria-selected', 'true');
+    materialOptions[1].setAttribute('aria-selected', 'false');
+    if (api) api.scan();
+    const shownForAllTopics = await waitFor(() => !!toolbar && !toolbar.hidden, 2000);
+    ok('choosing All topics in that combobox brings the island back',
+      shownForAllTopics && toolbar.getClientRects().length > 0);
+    const moveOverlayBack = await waitFor(
+      () => document.querySelectorAll('.cpp-move-controls').length > 0, 2000);
+    ok('choosing All topics brings the move overlay back too', moveOverlayBack,
+      `got ${document.querySelectorAll('.cpp-move-controls').length}`);
+    materialFilter.remove();
+    if (api) api.scan();
+    await wait(150);
 
     if (input) typeInto(input, 'mitochondria');
     // The match is in the post body, not its title.
@@ -937,6 +1012,166 @@ fill('list-misc', [
     ok('closing that Assignment dialog leaves nothing behind',
       !document.getElementById('cpp-reuse-search'));
 
+    // ── Select posts and delete them ──
+    // One post gets the same overflow menu and confirmation dialog Classroom
+    // draws, so the whole click path is exercised without touching a class.
+    const deletePost = post('list-bio_0');
+    const otherPost = post('list-bio_1');
+    let menuOpened = false;
+    let dialogConfirmed = false;
+    const postMenu = document.createElement('button');
+    postMenu.type = 'button';
+    postMenu.setAttribute('aria-haspopup', 'menu');
+    postMenu.setAttribute('aria-label', 'More options');
+    postMenu.style.cssText = 'position:absolute; right:6px; top:6px;';
+    postMenu.addEventListener('click', () => {
+      menuOpened = true;
+      const menu = document.createElement('div');
+      menu.setAttribute('role', 'menu');
+      menu.style.cssText = 'position:fixed; top:80px; left:80px; background:#fff; z-index:5;';
+      const deleteItem = document.createElement('button');
+      deleteItem.setAttribute('role', 'menuitem');
+      deleteItem.textContent = 'Delete';
+      deleteItem.addEventListener('click', () => {
+        menu.remove();
+        const dialog = document.createElement('div');
+        dialog.setAttribute('role', 'alertdialog');
+        dialog.style.cssText = 'position:fixed; top:120px; left:100px; background:#fff; z-index:6;';
+        const heading = document.createElement('div');
+        heading.textContent = 'Delete post?';
+        const cancel = document.createElement('button');
+        cancel.textContent = 'Cancel';
+        cancel.addEventListener('click', () => dialog.remove());
+        const confirm = document.createElement('button');
+        confirm.textContent = 'Delete';
+        confirm.addEventListener('click', () => {
+          dialogConfirmed = true;
+          dialog.remove();
+          deletePost.remove();
+        });
+        dialog.append(heading, cancel, confirm);
+        document.body.appendChild(dialog);
+      });
+      menu.appendChild(deleteItem);
+      document.body.appendChild(menu);
+    });
+    deletePost.appendChild(postMenu);
+
+    api.setPostSelectMode(true);
+    await waitFor(() => !!deletePost.querySelector('.cpp-post-check'));
+    ok('Select puts a checkbox beside each post',
+      !!deletePost.querySelector('.cpp-post-check') &&
+        !!otherPost.querySelector('.cpp-post-check'));
+
+    let deleteBtn = document.getElementById('cpp-delete-posts');
+    ok('Select mode turns the Select button into Cancel',
+      selectBtn.textContent.trim() === 'Cancel' &&
+        selectBtn.getAttribute('aria-pressed') === 'true',
+      `text="${selectBtn.textContent.trim()}" pressed=${selectBtn.getAttribute('aria-pressed')}`);
+    ok('the Select button is the rightmost control in the island',
+      !!toolbar && toolbar.lastElementChild === selectBtn,
+      toolbar ? `last=${toolbar.lastElementChild && toolbar.lastElementChild.id}` : 'missing');
+    ok('no Delete action appears until a post is ticked',
+      !!deleteBtn && deleteBtn.hidden,
+      deleteBtn ? `hidden=${deleteBtn.hidden}` : 'missing');
+
+    const firstBox = deletePost.querySelector('.cpp-post-check');
+    firstBox.checked = true;
+    firstBox.dispatchEvent(new Event('click', { bubbles: true }));
+    deleteBtn = document.getElementById('cpp-delete-posts');
+    ok('ticking a post brings up a Delete action beside Cancel',
+      !!deleteBtn && !deleteBtn.hidden &&
+        deleteBtn.textContent.trim() === 'Delete (1)' &&
+        /Delete 1 selected post/.test(deleteBtn.getAttribute('aria-label') || '') &&
+        selectBtn.textContent.trim() === 'Cancel',
+      deleteBtn && `text="${deleteBtn.textContent.trim()}" hidden=${deleteBtn.hidden}`);
+
+    // Cancel is the way back out, so a selection is never a trap: it leaves
+    // selection mode and clears every tick.
+    selectBtn.click();
+    await wait(120);
+    ok('Cancel clears the selection and leaves selection mode',
+      api.isPostSelectMode() === false &&
+        !document.querySelector('.cpp-post-check') &&
+        !document.querySelector('.cpp-delete-backdrop'),
+      `mode=${api.isPostSelectMode()} boxes=${document.querySelectorAll('.cpp-post-check').length}`);
+
+    selectBtn.click();
+    await wait(200);
+    const secondBox = deletePost.querySelector('.cpp-post-check');
+    if (secondBox) {
+      secondBox.checked = true;
+      secondBox.dispatchEvent(new Event('click', { bubbles: true }));
+    }
+    deleteBtn = document.getElementById('cpp-delete-posts');
+    if (deleteBtn) deleteBtn.click();
+    const deleteModal = document.querySelector('.cpp-delete-backdrop');
+    ok('the Delete button asks for confirmation',
+      !!deleteModal && !deleteModal.hidden &&
+        /1 selected post/.test(deleteModal.textContent),
+      deleteModal ? deleteModal.textContent.replace(/\s+/g, ' ').trim().slice(0, 80) : 'missing');
+    const modalCancel = deleteModal && deleteModal.querySelector('.cpp-delete-cancel');
+    if (modalCancel) modalCancel.click();
+    await wait(120);
+    ok('cancelling the confirmation keeps the post and the selection',
+      !!deleteModal && deleteModal.hidden && deletePost.isConnected &&
+        !!secondBox && secondBox.checked,
+      deleteModal && `hidden=${deleteModal.hidden} post=${deletePost.isConnected} checked=${secondBox && secondBox.checked}`);
+
+    if (deleteBtn) deleteBtn.click();
+    await wait(120);
+    const modalConfirm = deleteModal && deleteModal.querySelector('.cpp-delete-confirm');
+    if (modalConfirm) modalConfirm.click();
+    const deleted = await waitFor(() => !deletePost.isConnected, 8000);
+    const reported = await waitFor(
+      () => !!deleteModal && /Deleted 1 post/.test(deleteModal.textContent),
+      8000
+    );
+    ok('confirming deletes the selected post through Classroom\u2019s own menu',
+      deleted && menuOpened && dialogConfirmed,
+      `gone=${!deletePost.isConnected} menu=${menuOpened} dialog=${dialogConfirmed}`);
+    ok('the confirmation reports the deletion', reported,
+      deleteModal && deleteModal.textContent.replace(/\s+/g, ' ').trim().slice(0, 80));
+    const doneBtn = deleteModal && deleteModal.querySelector('.cpp-delete-confirm');
+    if (doneBtn) doneBtn.click();
+    await wait(150);
+    ok('finishing the deletion leaves selection mode',
+      api.isPostSelectMode() === false && !document.querySelector('.cpp-post-check'));
+
+    // Shift-click extends the selection along the posts as they appear on
+    // screen, so a run of neighbouring posts can be ticked in one go.
+    api.setPostSelectMode(true);
+    await wait(600);
+    const rangePosts = ['list-bio_2', 'list-bio_3', 'list-bio_4'].map(post);
+    await waitFor(
+      () => rangePosts.every((p) => p && p.querySelector('.cpp-post-check')), 2000);
+    const rangeBoxes = rangePosts.map((p) => p && p.querySelector('.cpp-post-check'));
+    if (rangeBoxes.every(Boolean)) {
+      rangeBoxes[0].checked = true;
+      rangeBoxes[0].dispatchEvent(new Event('click', { bubbles: true }));
+    }
+    ok('a plain click selects the first post and becomes the shift anchor',
+      rangeBoxes.every(Boolean) && rangeBoxes[0].checked);
+    if (rangeBoxes.every(Boolean)) {
+      rangeBoxes[2].dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+    }
+    ok('shift-click selects every post between the anchor and the clicked post',
+      rangeBoxes.every(Boolean) && rangeBoxes.every((box) => box.checked) &&
+        rangePosts.every((p) => p.classList.contains('cpp-post-selected')),
+      rangeBoxes.map((box) =>
+        box ? `${box.checked}/${box.disabled}/${box.isConnected}` : 'missing').join(','));
+    ok('the Delete action counts the whole shift-selected range',
+      (() => {
+        const del = document.getElementById('cpp-delete-posts');
+        return !!del && del.textContent.trim() === 'Delete (3)';
+      })(),
+      (() => {
+        const del = document.getElementById('cpp-delete-posts');
+        return del ? `text="${del.textContent.trim()}"` : 'missing';
+      })());
+    api.setPostSelectMode(false);
+    await wait(150);
+
     // ── Leaving Classwork: the header row is Google's alone again ──
     // The Stream and People tabs draw Calendar, Drive and settings in the same
     // row, so nothing of ours may stay there when Classwork is not on screen.
@@ -948,6 +1183,8 @@ fill('list-misc', [
       !document.getElementById('cpp-toolbar'));
     ok('leaving Classwork takes every one of our panel controls with it',
       !document.getElementById('cpp-search') &&
+        !document.getElementById('cpp-select-toggle') &&
+        !document.getElementById('cpp-delete-posts') &&
         !document.getElementById('cpp-collapse-toggle') &&
         !document.getElementById('cpp-sort-toggle'));
     ok('Google\u2019s own Collapse all is back on screen',

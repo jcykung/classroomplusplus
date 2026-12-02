@@ -58,6 +58,13 @@
     searchHidden: 'cpp-search-hidden',
     searchFiltering: 'cpp-search-filtering',
     searchEmpty: 'cpp-search-empty',
+    selectMode: 'cpp-select-mode',
+    selectHost: 'cpp-select-host',
+    selectWrap: 'cpp-post-check-wrap',
+    selectBox: 'cpp-post-check',
+    selectSelected: 'cpp-post-selected',
+    deleteBackdrop: 'cpp-delete-backdrop',
+    deleteModal: 'cpp-delete-modal',
   };
 
   const VARS = {
@@ -568,57 +575,32 @@
   }
 
   /**
-   * Find the index of the latest published post (not drafts).
-   * In a topic list:
-   * Earlier items -> Latest published post -> Upcoming drafts to be edited next.
-   * If there are no published posts (all drafts), returns -1 so the topic
-   * scrolls to the beginning (scrollTop = 0) to start editing.
+   * Find the index of the most recent published post (not a draft).
+   *
+   * Classroom lists a topic's items newest first — the classwork feed opens on
+   * "Posted 1:51 PM" and ends on "Posted Oct 14" — so the most recent published
+   * post is the first published item in the list. Any drafts above it are newer
+   * still, waiting to be posted. Returns -1 when every item is a draft, which
+   * shows the topic from its start.
    */
   function findLatestPostIndex(items) {
     if (!items || items.length === 0) return -1;
-
-    const publishedIndices = [];
-    const draftIndices = [];
     for (let i = 0; i < items.length; i++) {
-      if (isDraftItem(items[i])) {
-        draftIndices.push(i);
-      } else {
-        publishedIndices.push(i);
-      }
+      if (!isDraftItem(items[i])) return i;
     }
-
-    // If there are no published posts (all drafts), return -1
-    // to scroll directly to the beginning (scrollTop = 0)
-    if (publishedIndices.length === 0) return -1;
-
-    // If there are drafts, check their placement relative to published posts
-    if (draftIndices.length > 0) {
-      const firstDraft = draftIndices[0];
-
-      // If drafts are at the top (index 0), e.g. upcoming curriculum planning drafts:
-      // The latest published post is the first published post after these top drafts
-      if (firstDraft === 0) {
-        return publishedIndices[0];
-      }
-
-      // If drafts are at the bottom (newly created draft posts placed at bottom by default):
-      // The latest published post is the last published post before the drafts
-      const beforeDrafts = publishedIndices.filter((idx) => idx < firstDraft);
-      if (beforeDrafts.length > 0) {
-        return beforeDrafts[beforeDrafts.length - 1];
-      }
-      return publishedIndices[0];
-    }
-
-    // Default / All published posts:
-    // In sequence, the latest post is the last published post
-    return publishedIndices[publishedIndices.length - 1];
+    return -1;
   }
 
   /**
-   * Align the scroll window so that the target post is the 3rd post of 5 visible posts
-   * (aligned to the middle of the scroll). Supports both standard and reversed sort orders.
-   * If targetIndex is -1 (e.g. topic with all drafts), scrolls directly to the top.
+   * Land the scroll window on the most recent post of a topic.
+   *
+   * The most recent published post (the target) goes in the middle of the
+   * 5-post window, with the newer drafts above it on screen. Centring needs two
+   * posts above it; when there are fewer (or none), the target goes as high as
+   * the scroll allows instead — the top of the window. Reversed order shows the
+   * topic oldest first, so it needs two older posts above the target and falls
+   * back to the bottom of the scroll. A targetIndex of -1 (a topic made only of
+   * drafts) shows the topic from its start.
    */
   function alignLatestPostToMiddle(container, items, targetIndex, reversed = false) {
     if (!items || items.length === 0) return;
@@ -631,24 +613,32 @@
       return;
     }
 
+    // Centring needs two posts above the target on screen: in normal order those
+    // are the newer drafts the target sits below, and in reversed order the two
+    // older posts that flip above it. With fewer, the target cannot be centred
+    // and goes to the edge it sits on instead.
+    const canCentre = reversed
+      ? items.length - 1 - targetIndex >= 2
+      : targetIndex >= 2;
+
     // The 3rd post of 5 visible posts is items[targetIndex].
     // In normal order, top visible item is targetIndex - 2.
     // In reversed order, items are displayed reversed, so top visible item is targetIndex + 2.
     let topIndex;
     if (reversed) {
-      topIndex = Math.min(items.length - 1, targetIndex + 2);
+      topIndex = canCentre ? Math.min(items.length - 1, targetIndex + 2) : targetIndex;
     } else {
-      topIndex = Math.max(0, targetIndex - 2);
+      topIndex = canCentre ? Math.max(0, targetIndex - 2) : targetIndex;
     }
 
     const topItem = items[topIndex];
-    if (!topItem) {
-      container.scrollTop = 0;
-      return;
-    }
 
     const applyScroll = () => {
-      if (!container.isConnected || !topItem.isConnected) return;
+      if (!container.isConnected) return;
+      if (!topItem || !topItem.isConnected) {
+        container.scrollTop = 0;
+        return;
+      }
       if (topItem.offsetParent === container) {
         container.scrollTop = topItem.offsetTop;
       } else {
@@ -666,6 +656,27 @@
       if (st && (st.expanded || st.userTouched)) return;
       applyScroll();
     });
+  }
+
+  /**
+   * A window that has not been touched and shows the most recent post out of
+   * sight is put back on it. Classroom's own re-render resets a list to its
+   * start and leaves the count unchanged, so the alignment above has no reason
+   * to run — the topic then stays on an older post with the most recent one
+   * away from the middle.
+   */
+  function ensureNewestVisible(container, items, st, latestIndex) {
+    if (!st || st.expanded || st.userTouched) return;
+    if (latestIndex < 0 || latestIndex >= items.length) return;
+    // The most recent post, which is what the topic was aligned to. A window
+    // anywhere else was put there by the user.
+    const newest = items[latestIndex];
+    if (!newest || !newest.isConnected) return;
+    const box = container.getBoundingClientRect();
+    if (!box.height) return;
+    const rect = newest.getBoundingClientRect();
+    if (rect.bottom > box.top + 1 && rect.top < box.bottom - 1) return;
+    alignLatestPostToMiddle(container, items, latestIndex, isReversed);
   }
 
   /**
@@ -1119,8 +1130,11 @@
     const previousScroll = container.scrollTop;
 
     // Every post in a managed topic gets the hover overlay; posts in the short
-    // topics get theirs from applyMoveControls() during the scan.
-    for (const item of items) ensureMoveControls(item);
+    // topics get theirs from applyMoveControls() during the scan. The overlay
+    // moves posts within the whole list, so a single-topic view never gets it.
+    if (moveOverlayAllowed()) {
+      for (const item of items) ensureMoveControls(item);
+    }
 
     const metrics = measureWindow(items);
     if (!metrics) {
@@ -1178,10 +1192,20 @@
       st.centered = true;
     } else if (container.scrollTop !== previousScroll) {
       // Only restore when the position actually drifted (e.g. posts
-      // re-rendered).
+      // re-rendered). A topic the user has not taken over belongs on its newest
+      // post: a re-render resets the list to its start, and restoring that
+      // drifted position is what used to leave the newest post out of the
+      // middle of the window.
+      if (!st.userTouched) {
+        alignLatestPostToMiddle(container, items, latestIndex, isReversed);
+        st.centered = true;
+        return;
+      }
       markProgrammaticScroll(container, 150);
       container.scrollTop = previousScroll;
     }
+
+    ensureNewestVisible(container, items, st, latestIndex);
   }
 
   // --- Scroll window height follows inline post expansion ---
@@ -1978,6 +2002,15 @@
     knownTopicLists = new Set();
   }
 
+  /**
+   * The move overlay belongs to the All topics view: moving within a topic or
+   * into another one is a whole-list action, and the single-topic view is too
+   * narrow for it.
+   */
+  function moveOverlayAllowed() {
+    return moveOverlayEnabled && isAllTopicsSelected();
+  }
+
   /** Give every visible post its overlay, and keep the arrows in sync. */
   function applyMoveControls(groups) {
     postLists = new Map();
@@ -2571,7 +2604,22 @@
     // never take it away during a search: a query that matches nothing hides
     // every topic, and taking the box down with them would leave no way to
     // clear the query.
-    toolbar.hidden = !hasVisibleTopics() && !postSearchQuery;
+    //
+    // The panel is also a view of every topic: search, Collapse all, Reverse
+    // order and Select all act on the whole list. When Classroom's topic filter
+    // has one topic selected, those controls have nothing to act on, so the
+    // island steps aside.
+    const allTopics = isAllTopicsSelected();
+    toolbar.hidden = (!hasVisibleTopics() && !postSearchQuery) || !allTopics;
+    if (!allTopics) {
+      // A filter typed for the whole list must not keep single-topic posts
+      // hidden once its box is gone, and selection belongs to the whole list.
+      if (postSearchQuery || postSearchRaw) clearPostSearch();
+      if (postSelectMode) setPostSelectMode(false);
+      // The move overlay is a whole-list tool as well: take it away at once,
+      // even if the next scan has not run yet.
+      if (document.querySelector(`.${CLASS.moveControls}`)) removeAllMoveControls();
+    }
     positionClassworkToolbar(toolbar);
     return toolbar;
   }
@@ -2677,8 +2725,16 @@
     if (toolbar.style.top !== top) toolbar.style.top = top;
   }
 
-  /** Search box, then Collapse all, then Reverse order. */
-  const TOOLBAR_ORDER = ['cpp-search', 'cpp-collapse-toggle', 'cpp-sort-toggle'];
+  /** Search box, Select, Collapse all, then Reverse order. */
+  // Select is last: it is the mode toggle, and a mode toggle belongs at the
+  // end of the row. Delete appears just before it, only while posts are ticked.
+  const TOOLBAR_ORDER = [
+    'cpp-search',
+    'cpp-collapse-toggle',
+    'cpp-sort-toggle',
+    'cpp-delete-posts',
+    'cpp-select-toggle',
+  ];
 
   function orderClassworkToolbar(toolbar) {
     if (!toolbar) return;
@@ -2712,6 +2768,7 @@
     removeSortToggleButton();
     removePostSearchBar();
     removeCollapseToggleButton();
+    removeSelectToggleButton();
   }
 
   /** Google's own visible label for its collapse control, in any language. */
@@ -2798,8 +2855,14 @@
 
   function ensureCollapseToggleButton() {
     const toolbar = classworkToolbar();
-    if (!toolbar) {
-      removeCollapseToggleButton();
+    // A hidden island cannot stand in for Google's control. Put Google's own
+    // Collapse all back on screen instead of leaving the page with no way to
+    // collapse its topics.
+    if (!toolbar || toolbar.hidden) {
+      restoreNativeCollapseButton();
+      const hiddenBtn = document.getElementById('cpp-collapse-toggle');
+      if (hiddenBtn) hiddenBtn.hidden = true;
+      if (!toolbar) removeCollapseToggleButton();
       return;
     }
 
@@ -2894,6 +2957,7 @@
     }
 
     ensureCollapseToggleButton();
+    ensureSelectToggleButton();
     if (btn.parentElement !== toolbar) toolbar.appendChild(btn);
     orderClassworkToolbar(toolbar);
 
@@ -2988,6 +3052,674 @@
       alignLatestPostToMiddle(container, st.items, latestIdx, isReversed);
       st.centered = true;
     }
+  }
+
+  // --- Classwork topic filter ----------------------------------------------
+
+  /**
+   * Classwork's topic filter names the chosen topic in the URL on current
+   * builds (`/t/all` or `/t/<topicId>`), in a native <select> on others, and in
+   * the selected item of the topic list or filter menu. The floating island is
+   * a whole-Classwork tool, so it only belongs on the All topics view.
+   */
+  const ALL_TOPICS_LABEL_RE =
+    /^(?:(?:all|all topics)|todos(?: los)? temas|tous(?: les)? th(?:e|è)mes|alle themen|tutti(?: gli)? argomenti|todos(?: os)? t(?:o|ó)picos|すべてのトピック|전체 주제|所有主题|全部主题)$/i;
+
+  function normalizeLabel(text) {
+    return String(text || '').replace(/\s+/g, ' ').trim();
+  }
+
+  function topicTokenInPath(path) {
+    const match = /\/t\/([^/?#]+)\/?$/i.exec(path || '');
+    if (!match) return '';
+    try {
+      return decodeURIComponent(match[1]);
+    } catch (_) {
+      return match[1];
+    }
+  }
+
+  function topicTokenInHref(href) {
+    if (!href) return '';
+    try {
+      return topicTokenInPath(new URL(href, location.href).pathname);
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function isAllTopicsLabel(text) {
+    return ALL_TOPICS_LABEL_RE.test(normalizeLabel(text));
+  }
+
+  /** The "All topics" entry of a filter list, when there is one. */
+  function allTopicsItemIn(box) {
+    if (!box) return null;
+    // Classroom's Material topic filter marks its "All topics" option with
+    // data-value="all"; the visible label is localised, the value is not.
+    const byValue = box.querySelector('[role="option"][data-value="all"], [data-value="all"]');
+    if (byValue) return byValue;
+    const items = box.querySelectorAll(
+      'a, button, [role="option"], [role="menuitem"], [role="tab"], li, span, div'
+    );
+    for (const el of items) {
+      const token = topicTokenInHref(el.getAttribute('href') || '');
+      if (token && token.toLowerCase() === 'all') return el;
+      if (isAllTopicsLabel(el.getAttribute('aria-label') || '')) return el;
+      if (el.children.length === 0 && isAllTopicsLabel(el.textContent)) return el;
+    }
+    return null;
+  }
+
+  /** 'all', 'topic' or '' (not a topic filter, or no choice recorded). */
+  function selectedTopicOptionState() {
+    const option = (box) => box.querySelector('[role="option"][aria-selected="true"]');
+    const stateOf = (el) => {
+      if (!el) return '';
+      const value = el.getAttribute('data-value');
+      if (value) return value === 'all' ? 'all' : 'topic';
+      return isAllTopicsLabel(el.textContent) ? 'all' : 'topic';
+    };
+
+    // Classroom's Classwork filter is a combobox; its menu is kept in the DOM
+    // (closed and hidden) with the chosen option marked aria-selected="true".
+    // Its selected option has no rendered box while the menu is closed, so it
+    // must be read without asking whether it is on screen.
+    for (const combo of Array.from(document.querySelectorAll('[role="combobox"]'))) {
+      const ids = (combo.getAttribute('aria-controls') || '').split(/\s+/).filter(Boolean);
+      for (const id of ids) {
+        const box = document.getElementById(id);
+        if (!box || !allTopicsItemIn(box)) continue;
+        const state = stateOf(option(box));
+        if (state) return state;
+        const shown = combo.querySelector('[jsname="Fb0Bif"]') || combo;
+        const text = normalizeLabel(shown.textContent);
+        if (text) return isAllTopicsLabel(text) ? 'all' : 'topic';
+      }
+
+      // A deferred menu may not be in the DOM yet. The combobox still shows
+      // the chosen topic as its text.
+      const labelledBy = (combo.getAttribute('aria-labelledby') || '')
+        .split(/\s+/)
+        .filter(Boolean)
+        .map((id) => (document.getElementById(id) || {}).textContent || '')
+        .join(' ');
+      const name = normalizeLabel(labelledBy || combo.getAttribute('aria-label') || '');
+      if (/topic filter/i.test(name)) {
+        const shown = combo.querySelector('[jsname="Fb0Bif"]') || combo;
+        const text = normalizeLabel(shown.textContent);
+        if (text) return isAllTopicsLabel(text) ? 'all' : 'topic';
+      }
+    }
+
+    // A filter list left in the DOM without its combobox still names the choice.
+    for (const box of Array.from(document.querySelectorAll('[role="listbox"]'))) {
+      if (!allTopicsItemIn(box)) continue;
+      return stateOf(option(box));
+    }
+    return '';
+  }
+
+  function isAllTopicsSelected() {
+    const routeToken = topicTokenInPath(location.pathname);
+    // A topic route is decisive. `/t/all` is not returned on right away: some
+    // builds filter in place and leave the route behind, and the selected item
+    // below is then the only sign that one topic is showing.
+    if (routeToken && routeToken.toLowerCase() !== 'all') return false;
+
+    // A native <select> is the whole filter: its chosen option is the answer.
+    for (const select of Array.from(document.querySelectorAll('select'))) {
+      const options = Array.from(select.options || []);
+      const allOption = options.find((option) => isAllTopicsLabel(option.textContent));
+      if (!allOption) continue;
+      const chosen = options.find((option) => option.selected);
+      return !chosen || isAllTopicsLabel(chosen.textContent);
+    }
+
+    // Classroom's own topic filter, including a closed Material menu.
+    const filterState = selectedTopicOptionState();
+    if (filterState) return filterState === 'all';
+
+    // Other Classroom builds mark the chosen topic in a visible list. The
+    // Classwork tab is selected too and links to /t/all, so a route token on
+    // the control is trusted before its label.
+    const selected = document.querySelectorAll(
+      '[aria-current="page"], [aria-selected="true"], [aria-checked="true"], [aria-pressed="true"]'
+    );
+    for (const el of selected) {
+      if (!el.getClientRects().length || el.closest(`.${CLASS.ui}`)) continue;
+      const control =
+        el.closest(
+          'a, button, [role="tab"], [role="option"], [role="menuitem"], [role="link"], [role="button"]'
+        ) || el;
+      const token = topicTokenInHref(control.getAttribute('href') || '');
+      if (token) return token.toLowerCase() === 'all';
+      const label = normalizeLabel(control.getAttribute('aria-label') || control.textContent);
+      if (isAllTopicsLabel(label)) return true;
+
+      // A selected topic in a filter that also offers "All topics" means one
+      // topic is on screen, even when the control carries no link.
+      const box = el.closest(
+        '[role="listbox"], [role="menu"], nav, [role="navigation"], aside, [role="tablist"]'
+      );
+      if (allTopicsItemIn(box)) return false;
+    }
+
+    return true;
+  }
+
+  // --- Classwork: select posts and delete them -----------------------------
+
+  /** A post's own menu action, in the languages Classroom ships in. */
+  const POST_DELETE_LABEL_RE =
+    /^(?:delete|delete post|delete assignment|delete question|delete material|delete draft|eliminar|supprimer|löschen|elimina|excluir|verwijderen|削除|삭제|删除|删除帖子|删除作业)$/i;
+  const POST_DELETE_TEXT_RE = /delete|eliminar|supprimer|löschen|elimina|excluir|verwijderen|削除|삭제|删除/i;
+
+  /** Selection mode: a checkbox beside every post, and the Select/Delete button. */
+  let postSelectMode = false;
+  let postDeleteBusy = false;
+  let postDeleteRunning = false;
+  const postSelected = new Set();
+  /** Last post toggled on its own, the anchor for a shift-range. */
+  let postSelectAnchor = null;
+
+  let postDeleteModal = null;
+  let postDeleteModalBody = null;
+  let postDeleteModalConfirm = null;
+  let postDeleteModalCancel = null;
+  let postDeleteModalDone = false;
+
+  function selectToggleButton() {
+    return document.getElementById('cpp-select-toggle');
+  }
+
+  function deletePostsButton() {
+    return document.getElementById('cpp-delete-posts');
+  }
+
+  function postTitleForSelection(item) {
+    const link = item.querySelector('a[href]');
+    const text = normalizeLabel((link && link.textContent) || item.textContent).slice(0, 80);
+    return text || 'post';
+  }
+
+  /** Every post on screen, plus any post still ticked across a repaint. */
+  function selectablePosts(groups) {
+    const map = groups || collectGroups(getMainElement());
+    const posts = new Set();
+    for (const items of map.values()) {
+      for (const item of items) {
+        if (item.getClientRects().length) posts.add(item);
+      }
+    }
+    for (const item of postSelected) {
+      if (item.isConnected) posts.add(item);
+    }
+    return Array.from(posts);
+  }
+
+  /** Posts in the order they appear on screen, for shift-ranges. */
+  function postSelectRangePosts() {
+    return selectablePosts()
+      .filter(
+        (item) => item.getClientRects().length && item.querySelector(`.${CLASS.selectBox}`)
+      )
+      .sort((a, b) => {
+        const ar = a.getBoundingClientRect();
+        const br = b.getBoundingClientRect();
+        if (Math.abs(ar.top - br.top) > 1) return ar.top - br.top;
+        return ar.left - br.left;
+      });
+  }
+
+  /** Every post between two posts inclusive, or null if either is gone. */
+  function postSelectRangeBetween(from, to) {
+    const posts = postSelectRangePosts();
+    const a = posts.indexOf(from);
+    const b = posts.indexOf(to);
+    if (a < 0 || b < 0) return null;
+    return posts.slice(Math.min(a, b), Math.max(a, b) + 1);
+  }
+
+  function setPostSelected(item, checked) {
+    if (checked) postSelected.add(item);
+    else postSelected.delete(item);
+    item.classList.toggle(CLASS.selectSelected, checked);
+    const box = item.querySelector(`.${CLASS.selectBox}`);
+    if (box && box.checked !== checked) box.checked = checked;
+  }
+
+  /**
+   * Select is the mode toggle and never becomes Delete: from Select mode it
+   * reads "Cancel", so clicking it again is the obvious way to clear every
+   * tick and leave. Deleting is a separate action, shown only while something
+   * is ticked.
+   */
+  function syncPostSelectButton() {
+    const count = postSelected.size;
+
+    const btn = selectToggleButton();
+    if (btn) {
+      const text = postSelectMode ? 'Cancel' : 'Select';
+      const span = btn.querySelector('.cpp-sort-text');
+      if (span && span.textContent !== text) span.textContent = text;
+      btn.classList.toggle('cpp-select-on', postSelectMode);
+      btn.setAttribute('aria-pressed', String(postSelectMode));
+      const label = postSelectMode ? 'Cancel selecting posts' : 'Select posts to delete';
+      btn.setAttribute('aria-label', label);
+      btn.title = postSelectMode ? 'Cancel selecting posts; clears the ticks' : label;
+    }
+
+    const del = deletePostsButton();
+    if (del) {
+      del.hidden = !(postSelectMode && count > 0);
+      const text = `Delete (${count})`;
+      const span = del.querySelector('.cpp-sort-text');
+      if (span && span.textContent !== text) span.textContent = text;
+      const label = `Delete ${count} selected post${count === 1 ? '' : 's'}`;
+      del.setAttribute('aria-label', label);
+      del.title = label;
+      del.disabled = postDeleteBusy;
+    }
+  }
+
+  function ensurePostCheckbox(item) {
+    let wrap = null;
+    for (const child of item.children) {
+      if (child.classList.contains(CLASS.selectWrap)) {
+        wrap = child;
+        break;
+      }
+    }
+
+    if (!wrap) {
+      item.classList.add(CLASS.selectHost);
+      wrap = document.createElement('span');
+      wrap.className = `${CLASS.ui} ${CLASS.selectWrap}`;
+      wrap.addEventListener('mousedown', (e) => e.stopPropagation());
+      wrap.addEventListener('pointerdown', (e) => e.stopPropagation());
+
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.className = CLASS.selectBox;
+      box.setAttribute('aria-label', `Select ${postTitleForSelection(item)} for deletion`);
+      box.title = 'Select this post for deletion; shift-click to select a range';
+      box.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (postDeleteBusy) {
+          box.checked = postSelected.has(item);
+          return;
+        }
+        const range =
+          event.shiftKey && postSelectAnchor
+            ? postSelectRangeBetween(postSelectAnchor, item)
+            : null;
+        for (const target of range || [item]) setPostSelected(target, box.checked);
+        postSelectAnchor = item;
+        syncPostSelectButton();
+      });
+
+      wrap.appendChild(box);
+      // Appended, not prepended: the checkbox is positioned into its gutter, and
+      // postHeaderFor() falls back to the post's first child when Classroom's
+      // header marker is missing.
+      item.appendChild(wrap);
+    }
+
+    item.classList.add(CLASS.selectHost);
+    const box = wrap.querySelector(`.${CLASS.selectBox}`);
+    const checked = postSelected.has(item);
+    if (box && box.checked !== checked) box.checked = checked;
+    if (box) box.disabled = postDeleteBusy;
+    item.classList.toggle(CLASS.selectSelected, checked);
+  }
+
+  function removePostCheckboxes() {
+    for (const wrap of Array.from(document.querySelectorAll(`.${CLASS.selectWrap}`))) wrap.remove();
+    for (const item of Array.from(document.querySelectorAll(`.${CLASS.selectHost}`))) {
+      item.classList.remove(CLASS.selectHost, CLASS.selectSelected);
+    }
+  }
+
+  function syncPostSelection(groups) {
+    if (!postSelectMode) return;
+    const posts = new Set(selectablePosts(groups));
+    for (const item of posts) ensurePostCheckbox(item);
+
+    for (const wrap of Array.from(document.querySelectorAll(`.${CLASS.selectWrap}`))) {
+      const item = wrap.parentElement;
+      if (!item || !posts.has(item)) wrap.remove();
+    }
+    for (const item of Array.from(postSelected)) {
+      if (!item.isConnected || !posts.has(item)) {
+        postSelected.delete(item);
+        item.classList.remove(CLASS.selectSelected);
+      }
+    }
+    if (postSelectAnchor && (!postSelectAnchor.isConnected || !posts.has(postSelectAnchor))) {
+      postSelectAnchor = null;
+    }
+    for (const item of Array.from(document.querySelectorAll(`.${CLASS.selectHost}`))) {
+      if (!posts.has(item)) item.classList.remove(CLASS.selectHost, CLASS.selectSelected);
+    }
+    syncPostSelectButton();
+  }
+
+  function setPostSelectMode(on) {
+    on = !!on;
+    if (postSelectMode === on) {
+      syncPostSelectButton();
+      if (on) syncPostSelection();
+      return;
+    }
+
+    postSelectMode = on;
+    postSelectAnchor = null;
+    document.documentElement.classList.toggle(CLASS.selectMode, on);
+    if (on) {
+      syncPostSelection();
+    } else {
+      postSelected.clear();
+      removePostCheckboxes();
+      closeDeleteModal(true);
+    }
+    syncPostSelectButton();
+  }
+
+  /** Select enters selection mode, Cancel leaves it and drops the selection. */
+  function togglePostSelectMode() {
+    if (postDeleteBusy) return;
+    setPostSelectMode(!postSelectMode);
+  }
+
+  function ensureSelectToggleButton() {
+    const toolbar = classworkToolbar();
+    if (!toolbar) return;
+
+    let btn = selectToggleButton();
+    if (!btn) {
+      btn = document.createElement('button');
+      btn.id = 'cpp-select-toggle';
+      btn.type = 'button';
+      btn.className = 'cpp-sort-toggle cpp-select-toggle';
+      // The icon keeps the control legible when narrow windows hide labels.
+      btn.innerHTML =
+        '<svg class="cpp-sort-icon" viewBox="0 0 24 24" aria-hidden="true">' +
+        '<path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14zM17.99 9l-1.41-1.42-6.59 6.59-2.58-2.57-1.42 1.41 4 3.99z"/>' +
+        '</svg><span class="cpp-sort-text">Select</span>';
+      btn.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        togglePostSelectMode();
+      });
+    }
+
+    let del = deletePostsButton();
+    if (!del) {
+      del = document.createElement('button');
+      del.id = 'cpp-delete-posts';
+      del.type = 'button';
+      del.className = 'cpp-sort-toggle cpp-delete-posts';
+      del.hidden = true;
+      del.innerHTML = '<span class="cpp-sort-text">Delete</span>';
+      del.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (postDeleteBusy) return;
+        openDeleteModal();
+      });
+    }
+
+    // Selecting posts spans the whole Classwork list, so the controls only
+    // belong to the All topics view.
+    if (!isAllTopicsSelected()) {
+      btn.hidden = true;
+      del.hidden = true;
+      return;
+    }
+    btn.hidden = false;
+    if (btn.parentElement !== toolbar) toolbar.appendChild(btn);
+    if (del.parentElement !== toolbar) toolbar.appendChild(del);
+    orderClassworkToolbar(toolbar);
+    syncPostSelectButton();
+  }
+
+  function removeSelectToggleButton() {
+    const btn = selectToggleButton();
+    if (btn) btn.remove();
+    const del = deletePostsButton();
+    if (del) del.remove();
+    if (postSelectMode) setPostSelectMode(false);
+    pruneClassworkToolbar();
+  }
+
+  function ensureDeleteModal() {
+    if (postDeleteModal && postDeleteModal.isConnected) return postDeleteModal;
+
+    const backdrop = document.createElement('div');
+    backdrop.className = `${CLASS.ui} ${CLASS.deleteBackdrop}`;
+    backdrop.hidden = true;
+
+    const dialog = document.createElement('div');
+    dialog.className = CLASS.deleteModal;
+    dialog.tabIndex = -1;
+    dialog.setAttribute('role', 'alertdialog');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.setAttribute('aria-labelledby', 'cpp-delete-title');
+    dialog.setAttribute('aria-describedby', 'cpp-delete-body');
+
+    const title = document.createElement('h2');
+    title.id = 'cpp-delete-title';
+    title.textContent = 'Delete posts?';
+
+    const body = document.createElement('p');
+    body.id = 'cpp-delete-body';
+    body.className = 'cpp-delete-body';
+
+    const actions = document.createElement('div');
+    actions.className = 'cpp-delete-actions';
+
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'cpp-delete-cancel';
+    cancel.textContent = 'Cancel';
+    cancel.addEventListener('click', () => closeDeleteModal());
+
+    const confirm = document.createElement('button');
+    confirm.type = 'button';
+    confirm.className = 'cpp-delete-confirm';
+    confirm.textContent = 'Delete';
+    confirm.addEventListener('click', () => {
+      if (postDeleteBusy) return;
+      if (postDeleteModalDone) {
+        setPostSelectMode(false);
+        return;
+      }
+      runPostDeletion();
+    });
+
+    actions.append(cancel, confirm);
+    dialog.append(title, body, actions);
+    backdrop.appendChild(dialog);
+    backdrop.addEventListener('click', (event) => {
+      if (event.target === backdrop) closeDeleteModal();
+    });
+    backdrop.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeDeleteModal();
+    });
+    document.body.appendChild(backdrop);
+
+    postDeleteModal = backdrop;
+    postDeleteModalBody = body;
+    postDeleteModalConfirm = confirm;
+    postDeleteModalCancel = cancel;
+    return backdrop;
+  }
+
+  function openDeleteModal() {
+    const count = postSelected.size;
+    if (count === 0 || postDeleteBusy) return;
+    const modal = ensureDeleteModal();
+    postDeleteModalDone = false;
+    modal.hidden = false;
+    modal.setAttribute('data-open', 'true');
+    postDeleteModalBody.textContent = `${count} selected post${
+      count === 1 ? '' : 's'
+    } will be permanently deleted. This can’t be undone.`;
+    postDeleteModalConfirm.textContent = 'Delete';
+    postDeleteModalConfirm.disabled = false;
+    postDeleteModalCancel.hidden = false;
+    postDeleteModalCancel.disabled = false;
+    postDeleteModalConfirm.focus();
+  }
+
+  function closeDeleteModal(force) {
+    if (!postDeleteModal) return;
+    if (postDeleteBusy && !force) return;
+    postDeleteModal.hidden = true;
+    postDeleteModal.removeAttribute('data-open');
+    if (postDeleteModalDone) {
+      postDeleteModalDone = false;
+      setPostSelectMode(false);
+    }
+  }
+
+  /** The post's own overflow menu button, not one of our overlays. */
+  function postMenuTrigger(item) {
+    const buttons = Array.from(
+      item.querySelectorAll(
+        'button[aria-haspopup="menu"], [role="button"][aria-haspopup="menu"], button[aria-label*="more" i], button[aria-label*="option" i], [role="button"][aria-label*="more" i], [role="button"][aria-label*="option" i]'
+      )
+    ).filter((el) => !el.closest(`.${CLASS.ui}`));
+
+    const ranked = buttons
+      .map((el) => {
+        const label = normalizeLabel(el.getAttribute('aria-label') || el.textContent);
+        let score = 0;
+        if (el.getAttribute('aria-haspopup') === 'menu') score += 4;
+        if (/more options|post options|assignment options|options for|^more$|^options$/i.test(label)) score += 8;
+        if (/more|option/i.test(label)) score += 2;
+        return { el, score };
+      })
+      .sort((a, b) => b.score - a.score);
+    return ranked.length ? ranked[0].el : null;
+  }
+
+  function deleteMenuItem(item) {
+    const labelOf = (el) => normalizeLabel(el.getAttribute('aria-label') || el.textContent);
+    const inline = Array.from(item.querySelectorAll('[role="menuitem"], button, [role="button"]')).filter(
+      (el) => !el.closest(`.${CLASS.ui}`) && POST_DELETE_LABEL_RE.test(labelOf(el))
+    );
+    const visibleInline = inline.find((el) => el.getClientRects().length);
+    if (visibleInline) return visibleInline;
+
+    // Open menus are often hoisted out of the post to the end of <body>.
+    for (const el of document.querySelectorAll('[role="menuitem"], [role="menu"] button')) {
+      if (el.closest(`.${CLASS.ui}`)) continue;
+      if (!POST_DELETE_LABEL_RE.test(labelOf(el))) continue;
+      if (el.getClientRects().length) return el;
+    }
+    return null;
+  }
+
+  /** The confirmation Classroom opens after "Delete" in a post's menu. */
+  function deleteConfirmDialog() {
+    for (const dialog of document.querySelectorAll('[role="dialog"], [role="alertdialog"], [aria-modal="true"]')) {
+      if (dialog.closest(`.${CLASS.ui}`)) continue;
+      if (!dialog.getClientRects().length) continue;
+      if (!POST_DELETE_TEXT_RE.test(dialog.textContent || '')) continue;
+      const buttons = Array.from(dialog.querySelectorAll('button, [role="button"]')).filter(
+        (el) =>
+          el.getClientRects().length &&
+          POST_DELETE_LABEL_RE.test(normalizeLabel(el.getAttribute('aria-label') || el.textContent))
+      );
+      if (buttons.length) return { dialog, confirm: buttons[buttons.length - 1] };
+    }
+    return null;
+  }
+
+  /**
+   * Delete one post through the same menu and confirmation a teacher would
+   * click. Classroom owns deletion and permissions, so posts whose menu has no
+   * Delete action (a student's view, someone else's post) are simply refused
+   * and reported at the end.
+   */
+  async function deletePostThroughGoogle(item) {
+    if (!item || !item.isConnected) return false;
+    const trigger = postMenuTrigger(item);
+    if (!trigger) return false;
+
+    triggerClick(trigger);
+    let choice = await waitForCondition(() => deleteMenuItem(item), 3000);
+    if (!choice) return false;
+    triggerClick(choice);
+
+    const confirm = await waitForCondition(() => deleteConfirmDialog(), 3000);
+    if (!confirm) {
+      // Some builds delete straight from the menu, without a second dialog.
+      return !!(await waitForCondition(() => !item.isConnected, 1500));
+    }
+
+    triggerClick(confirm.confirm);
+    const closed = await waitForCondition(
+      () => !confirm.dialog.isConnected || !confirm.dialog.getClientRects().length,
+      6000
+    );
+    const gone = await waitForCondition(
+      () => !item.isConnected || !item.getClientRects().length,
+      1500
+    );
+    return !!(closed || gone);
+  }
+
+  async function runPostDeletion() {
+    if (postDeleteBusy) return;
+    const posts = Array.from(postSelected).filter((item) => item.isConnected);
+    if (posts.length === 0) {
+      closeDeleteModal(true);
+      return;
+    }
+
+    postDeleteBusy = true;
+    postDeleteRunning = true;
+    postDeleteModalConfirm.disabled = true;
+    postDeleteModalCancel.disabled = true;
+    postDeleteModalBody.textContent = `Deleting 1 of ${posts.length}…`;
+    syncPostSelection();
+
+    let deleted = 0;
+    let failed = 0;
+    for (let i = 0; i < posts.length; i++) {
+      postDeleteModalBody.textContent = `Deleting ${i + 1} of ${posts.length}…`;
+      const ok = await deletePostThroughGoogle(posts[i]);
+      if (ok) {
+        deleted++;
+        postSelected.delete(posts[i]);
+        // Classroom removes the post itself; drop a stale card immediately so
+        // the list the user sees matches what was deleted.
+        if (posts[i].isConnected) posts[i].remove();
+      } else {
+        failed++;
+      }
+      await new Promise((resolve) => window.setTimeout(resolve, 120));
+    }
+
+    postDeleteBusy = false;
+    postDeleteRunning = false;
+    postDeleteModalDone = true;
+    syncPostSelection();
+    postDeleteModalBody.textContent = failed
+      ? `Deleted ${deleted} of ${posts.length} posts. ${failed} couldn’t be deleted.`
+      : `Deleted ${deleted} post${deleted === 1 ? '' : 's'}.`;
+    postDeleteModalConfirm.textContent = 'Done';
+    postDeleteModalConfirm.disabled = false;
+    postDeleteModalCancel.hidden = true;
+    postDeleteModalConfirm.focus();
+    scheduleScan(0);
   }
 
   // --- Search: Classwork posts and Create > Reuse post ---------------------
@@ -3194,6 +3926,10 @@
   function ensureSearchBar() {
     const toolbar = ensureClassworkToolbar();
     if (!toolbar) return;
+
+    // The Select button belongs to this island too, whichever feature switch
+    // is off.
+    ensureSelectToggleButton();
 
     let bar = postSearchBar();
     if (!bar) {
@@ -5240,6 +5976,9 @@
   }
 
   function scan() {
+    // Bulk deletion drives Classroom's own menus and dialogs one post at a
+    // time. A scan mid-run would re-window the page under an open menu.
+    if (postDeleteRunning) return;
     // Don't rearrange while posts are still being appended; triggerAutoExpansion
     // runs a final scan once every View more batch has arrived.
     // While a load runs, each topic's pipeline refreshes that topic as its own
@@ -5324,11 +6063,15 @@
         applySortOrderToContainer(container, items, isReversed);
       }
 
-      if (moveOverlayEnabled) {
+      if (moveOverlayAllowed()) {
         applyMoveControls(groups);
       } else if (document.querySelector(`.${CLASS.moveControls}`)) {
         removeAllMoveControls();
       }
+
+      // Selection mode keeps its checkboxes on posts that appeared, and drops
+      // the ones whose posts are gone.
+      if (postSelectMode) syncPostSelection(groups);
 
       // The search box stays put while Classroom re-renders its toolbar, and an
       // active filter is re-applied to posts that arrived since the last pass.
@@ -6146,6 +6889,12 @@
     countLoadedPosts,
     isClassworkView,
     isToReviewView,
+    isAllTopicsSelected,
+    setPostSelectMode,
+    isPostSelectMode: () => postSelectMode,
+    syncPostSelection,
+    openDeleteModal,
+    deleteSelectedPosts: runPostDeletion,
     markSelectedAsReviewed,
     setBulkReviewEnabled(on) {
       bulkReviewEnabled = on !== false;

@@ -221,6 +221,32 @@
   flex: none;
 }
 
+/* Select is the mode toggle: neutral, and at the end of the row. The red
+ * belongs to the Delete action that appears beside it once posts are ticked. */
+.cpp-select-toggle.cpp-select-on {
+  background: rgba(11, 87, 208, 0.08);
+}
+
+.cpp-delete-posts {
+  color: #b3261e;
+  border-color: rgba(179, 38, 30, 0.45);
+}
+
+.cpp-delete-posts:hover {
+  background: rgba(179, 38, 30, 0.08);
+  border-color: #b3261e;
+}
+
+.cpp-delete-posts:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* The button's own display rule would otherwise override [hidden]. */
+.cpp-delete-posts[hidden] {
+  display: none !important;
+}
+
 /* Narrow windows: the icons speak for themselves and the search box shrinks,
  * so the island stays a small pill that fits the window. Every control keeps
  * its aria-label and title.
@@ -245,6 +271,141 @@
   .cpp-toolbar .cpp-search-status {
     display: none !important;
   }
+
+  .cpp-toolbar .cpp-select-toggle,
+  .cpp-toolbar .cpp-delete-posts {
+    min-width: 0 !important;
+    padding: 6px 9px !important;
+  }
+}
+
+/* ── Select posts to delete ─────────────────────────────────────────────── */
+
+/* The checkbox sits in a gutter made for it, so the post's own card keeps its
+ * place and nothing is drawn outside the scroll window's clipped left edge. */
+.cpp-select-mode .cpp-select-host {
+  position: relative !important;
+  padding-left: 38px !important;
+}
+
+.cpp-post-check-wrap {
+  position: absolute;
+  left: 8px;
+  top: 10px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(60, 64, 67, 0.25);
+}
+
+.cpp-post-check {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  cursor: pointer;
+  accent-color: #b3261e;
+}
+
+/* Confirmation dialog. It is outside Classroom's layout, like the island. */
+.cpp-delete-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(32, 33, 36, 0.5);
+  font-family: "Google Sans", Roboto, Arial, sans-serif;
+}
+
+.cpp-delete-backdrop[hidden] {
+  display: none !important;
+}
+
+.cpp-delete-modal {
+  box-sizing: border-box;
+  width: min(420px, 100%);
+  padding: 24px;
+  border-radius: 16px;
+  background: #ffffff;
+  color: #202124;
+  box-shadow: 0 8px 28px rgba(32, 33, 36, 0.35);
+}
+
+.cpp-delete-modal:focus {
+  outline: none;
+}
+
+.cpp-delete-modal h2 {
+  margin: 0 0 12px;
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.cpp-delete-body {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #3c4043;
+}
+
+.cpp-delete-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 24px;
+}
+
+.cpp-delete-actions button {
+  appearance: none;
+  border-radius: 999px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  padding: 8px 18px;
+}
+
+.cpp-delete-actions button[hidden] {
+  display: none !important;
+}
+
+.cpp-delete-cancel {
+  background: #ffffff;
+  border: 1px solid #dadce0;
+  color: #0b57d0;
+}
+
+.cpp-delete-cancel:hover {
+  background: rgba(11, 87, 208, 0.06);
+}
+
+.cpp-delete-confirm {
+  background: #b3261e;
+  border: 1px solid #b3261e;
+  color: #ffffff;
+}
+
+.cpp-delete-confirm:hover {
+  background: #8c1d18;
+  border-color: #8c1d18;
+}
+
+.cpp-delete-actions button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.cpp-delete-actions button:focus-visible {
+  outline: 2px solid #0b57d0;
+  outline-offset: 2px;
 }
 
 /* The icon of the Collapse all button, sized like the Reverse order icon. */

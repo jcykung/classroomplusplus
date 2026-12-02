@@ -21,7 +21,7 @@ screenshots, `classroom-feed.html` and the developer docs stay out of the packag
 **Short description (132 chars max):**
 
 ```
-Scrollable 5-post Classwork topics, post search, a hover post mover, reuse-post search and To review bulk select.
+Scrollable 5-post Classwork topics, post search, post mover, bulk delete, reuse-post search and To review bulk select.
 ```
 
 **Category:** Education
@@ -45,15 +45,18 @@ CLASSWORK LAYOUT
   a match open so every hit is visible, the others step aside, and the box counts the matches.
 • The 5-post windows appear immediately and the rest of each topic's posts stream in behind
   them — Classroom's hidden "View more" batches are fetched for you, nearest topic first —
-  so the page is usable at once and no topic waits on another. The newest published post is
-  still centred, with the drafts you are about to post right next to it, and loading shows as
-  a small status pill rather than a modal. This loading belongs to the scroll areas: turn
-  them off and Classwork keeps Google's own truncated lists, with each topic still behind
-  "View more".
+  so the page is usable at once and no topic waits on another. Classroom lists a topic's items
+  newest first, so each topic opens on its most recent published post, centred in its window
+  with the newer drafts above it — or at the top of the window when there is nothing above it to
+  centre against. Loading shows as a small status pill rather than a modal. This loading belongs
+  to the scroll areas: turn them off and Classwork keeps Google's own truncated lists, with each
+  topic still behind "View more".
 • "View all" / "View fewer" expands a topic in place.
-• The search box, a "Collapse all" button and a "Reverse order" button that flips the order
-  of posts in every topic float together in one compact panel just under Classroom's header
-  row, clear of the tabs' own Calendar, Drive and class-settings buttons.
+• The search box, a "Collapse all" button, a "Reverse order" button that flips the order of
+  posts in every topic, and a "Select" button for deleting posts float together in one compact
+  panel just under Classroom's header row, clear of the tabs' own Calendar, Drive and
+  class-settings buttons. They act on the whole list, so they step aside for a single topic and
+  come back on "All topics".
 • Hover any post for an up arrow, a down arrow and a topic dot beside it: step the post up or
   down (the ends wrap around) or send it to another topic from the dot's picker, with a slide
   animation instead of dragging.
@@ -62,6 +65,9 @@ CLASSWORK LAYOUT
   and the hover mover work with the scroll areas off.
 • Opening a post to edit it grows its scroll area by the same amount, so the whole post
   stays visible.
+• Select puts a checkbox beside every post for deleting them in bulk: shift-click ticks a
+  continuous range, a red "Delete (N)" action asks for confirmation, and each post is deleted
+  through its own Classroom menu and confirmation. "Cancel" clears the ticks and leaves the mode.
 • Entering a class's Classwork never reloads the page — the view mounts fresh, so its posts
   load once — and coming back to that class keeps its layout and re-fetches nothing.
 

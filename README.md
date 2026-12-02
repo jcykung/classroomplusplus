@@ -22,14 +22,25 @@ Google LLC.
   its View all button, so a part-loaded topic never looks like its newest posts were deleted. This
   loading belongs to the **Scroll areas** switch: turn it off and Classwork keeps Google's own
   truncated lists.
-- **Newest post centred.** Each topic scrolls so the latest *published* post (not a draft) sits in
-  the middle of the 5-post window, with upcoming drafts right below it. A topic lands there when
-  its last batch arrives, even if you scrolled it while the rest of its posts were still coming.
-- **One toolbar at the top.** A search box, a **Collapse all** button and the **Reverse order**
-  button float together in one compact panel just under Classroom's header row, so they never scroll
-  away with the posts. The row's own Calendar, Drive and class-settings buttons keep their exact
-  places, the panel tightens on narrow windows, and it steps out of the way while a Classroom dialog
-  is open.
+- **Newest post centred.** Classroom lists a topic's items newest first, so each topic scrolls so
+  the most recent *published* post sits in the middle of the 5-post window, with the newer drafts
+  above it visible. When there are fewer than two posts above it — including when it is the first
+  post in the topic — it goes as high as the scroll allows instead, which is the top of the window
+  (the mirror of this with Reverse order on). A topic lands there when its last batch arrives, even
+  if you scrolled it while the rest of its posts were still coming, and again if Classroom
+  re-renders the list.
+- **One toolbar at the top.** A search box, a **Collapse all** button, the **Reverse order** button
+  and, at the far right, a **Select** button float together in one compact panel just under
+  Classroom's header row, so they never scroll away with the posts. The panel belongs to the **All topics** view: choosing a
+  single topic steps it aside, and choosing **All topics** brings it back. The row's own Calendar,
+  Drive and class-settings buttons keep their exact places, the panel tightens on narrow windows,
+  and it steps out of the way while a Classroom dialog is open.
+- **Delete posts in bulk.** **Select** puts a checkbox beside every post and turns into **Cancel**.
+  Tick one or more — shift-click to tick every post between the last one clicked and the one you
+  shift-clicked — and a **Delete (N)** button appears beside it; a confirmation dialog says how many
+  posts will go, and each one is deleted through its own Classroom menu and confirmation, one at a
+  time. The dialog reports the total when it finishes. **Cancel** (or leaving the mode) clears the
+  selection, so ticked posts are never a one-way trip into deleting them.
 - **Reverse order.** The button flips the post order in every topic; its look is copied from
   Google's own "Collapse all" at runtime.
 - **Collapse all, up top.** The header's Collapse all clicks Google's own control beside the topics
@@ -41,7 +52,8 @@ Google LLC.
 - **Move posts without dragging.** Hover a post for an up arrow, a down arrow and a topic dot in the
   space beside it. The arrows step the post one place (wrapping at the ends) with a slide animation;
   the dot opens a picker of the page's topics, in page order, so the post can be sent into another
-  topic. The overlay takes the course's theme colour and never changes the page's own layout.
+  topic. The overlay takes the course's theme colour and never changes the page's own layout. It is
+  shown on the All topics view, where the whole list is visible; choosing a single topic hides it.
 - **Editing stays visible.** Opening a post grows its scroll area by exactly the amount the post
   grew, so the whole post is visible.
 - **Works in every class.** Enhancement is applied in any class, archived ones included. Entering
@@ -115,12 +127,12 @@ Runs every headless-Chrome fixture suite and prints PASS/FAIL for each assertion
 
 | Fixture | Covers |
 | --- | --- |
-| `tests/classwork-fixture.html` | Windows, centring, drafts, View all/fewer, collapse anchoring, loading labels, class switches, parked views, the feature switches, the move overlay |
+| `tests/classwork-fixture.html` | Windows, centring on the most recent post, newer drafts, View all/fewer, collapse anchoring, loading labels, class switches, parked views, the feature switches, the move overlay, bulk select and delete |
 | `tests/to-review-fixture.html` | Bulk select, shift-range, select all, marking reviewed, the popup switch |
 | `tests/stream-fixture.html` | Class Stream is never enhanced; parked Classwork views keep their layout |
 | `tests/archived-classwork-fixture.html` | Archived class with no topics and no selected tab is still enhanced |
 | `tests/interrupted-load-fixture.html` | A load paused by a tab switch resumes and finishes, with the next "View more" rendered late |
-| `tests/many-posts-fixture.html` | 12 topics × 50 posts: usable before any batch lands, a non-blocking status pill, no forced scroll, viewport-first loading, per-topic load timing, and every finished topic centred on its newest post |
+| `tests/many-posts-fixture.html` | 12 topics × 50 posts: usable before any batch lands, a non-blocking status pill, no forced scroll, viewport-first loading, per-topic load timing, and every finished topic opening on its newest post |
 | `tests/inert-view-more-fixture.html` | A topic whose last batch leaves an enabled but inert "View more" button is retried once, not once per load run |
 | `tests/search-fixture.html` | The toolbar panel (search, Collapse all, Reverse order), Classwork search (title and body matches, window stand-down, no-match state, clear/Esc) and the Reuse post search box (class picker and post list sharing one box, every query starting over instead of stacking, one box that stays put across rescans and class switches, the whole class loaded with a progress line and a **Loading posts…** toast, a second class loaded in full, no box in an Assignment dialog, disappears with the dialog) |
 
@@ -143,6 +155,20 @@ appeared. `runs` keeps every load run of the page (newest last, 20 max), so a la
 refetch cannot hide the initial load, and `totals` sums each topic's runs. With the console
 context switched to Classroom++ you can instead call `__classroomPlusPlus.getLoadStats()` or
 `__classroomPlusPlus.diagnose().load`.
+
+### Inspecting a live class
+
+```sh
+sh tools/debug-chrome.sh                       # separate Chrome window, DevTools on :9222
+node tools/cdp-eval.mjs "document.title"       # read-only expression in the open tab
+node tools/cdp-eval.mjs "location.href" "classwork"   # pick the tab by URL
+```
+
+The script opens its own profile in `.chrome-debug-profile/` (gitignored), so the Chrome you use
+every day is left alone. Load this folder as an unpacked extension in that window once, sign in,
+and any open Classroom tab can then be read from the terminal. Chrome 158 no longer accepts the
+`--load-extension` flag, hence the one-time manual load. The endpoint stays on
+`http://127.0.0.1:9222` while the window is open; `CPP_DEBUG_PORT` changes it.
 
 ## Packaging for the Chrome Web Store
 
@@ -172,3 +198,5 @@ Submission copy, permission justifications, data-usage answers and the review ch
 | `tests/` | Fixture suites and the runner |
 | `tools/package.sh` | Builds the Web Store zip |
 | `tools/make-icons.py` | Regenerates the icon set |
+| `tools/debug-chrome.sh` | Opens a separate Chrome window with a DevTools endpoint for live inspection |
+| `tools/cdp-eval.mjs` | Runs a read-only expression in a tab of that debug Chrome |

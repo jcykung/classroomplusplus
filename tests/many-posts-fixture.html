@@ -223,21 +223,19 @@ function addButton(topic, list, host) {
       document.querySelectorAll('.cpp-ui.cpp-pending').length === 0,
       `${document.querySelectorAll('.cpp-ui.cpp-pending').length} still pending`);
 
-    // 3c. A finished topic shows its own newest post in the middle of the
-    // scroll area - both an untouched one and one the user scrolled while the
-    // posts behind "View more" were still arriving.
+    // 3c. A finished topic opens on its newest post - the first post in the
+    // list, which is where Classroom keeps the most recent item. Both an
+    // untouched topic and one the user scrolled while the posts behind "View
+    // more" were still arriving land there.
     await wait(900);
-    const centreOf = (list) => {
-      const items = Array.from(list.children);
-      const topItem = items[Math.max(0, items.length - 3)];
-      const maxScroll = list.scrollHeight - list.clientHeight;
-      return { got: list.scrollTop, want: Math.min(topItem.offsetTop, maxScroll) };
-    };
     for (const [index, label] of [[0, 'an untouched topic'], [TOPICS - 1, 'a topic the user scrolled mid-load']]) {
-      const centre = centreOf(lists()[index]);
-      ok(`${label} shows its newest post in the middle once loading finishes`,
-        Math.abs(centre.got - centre.want) <= 3,
-        `scrollTop=${Math.round(centre.got)} want=${Math.round(centre.want)}`);
+      const list = lists()[index];
+      const newest = list.children[0];
+      const box = list.getBoundingClientRect();
+      const rect = newest.getBoundingClientRect();
+      ok(`${label} opens on its newest post once loading finishes`,
+        list.scrollTop <= 3 && rect.top >= box.top - 1 && rect.bottom <= box.bottom + 1,
+        `scrollTop=${Math.round(list.scrollTop)} newest=${Math.round(rect.top - box.top)}-${Math.round(rect.bottom - box.top)} window=${Math.round(box.height)}`);
     }
 
     // 4. Topics near the viewport are served first: the slow last topic cannot
