@@ -167,31 +167,47 @@
   flex: none;
 }
 
-/* ── Classwork header toolbar: search, Collapse all, Reverse order ────────── */
+/* ── Classwork tools: one floating panel, outside Classroom's layout ─────── */
 
-/* Sits in the row that holds the tabs, right after them, so it never moves when
- * Google redraws the toolbar above the topics. */
+/* Fixed to the window, not placed in a row of Google's. Anything that joined
+ * the header row — however narrow — took width from the tabs and from the
+ * Calendar, Drive and settings buttons until those disappeared; a fixed box is
+ * not part of that row's layout and cannot do that.
+ *
+ * Its top is measured at runtime so it sits just below Classroom's tabs row;
+ * 12px is the fallback for the moment before that measurement. */
 .cpp-toolbar {
+  position: fixed;
+  top: 12px;
+  right: 20px;
+  z-index: 2147483000;
   display: flex;
   align-items: center;
   gap: 8px;
-  flex: 0 1 auto;
-  min-width: 0;
+  box-sizing: border-box;
+  max-width: calc(100vw - 40px);
   margin: 0;
+  padding: 6px 8px;
+  border: 1px solid #dadce0;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 6px rgba(60, 64, 67, 0.3);
 }
 
-.cpp-toolbar:not(.cpp-toolbar-inline) {
-  margin-right: auto;
-  padding-left: 8px;
+/* The panel's own display rule would otherwise override [hidden]. */
+.cpp-toolbar[hidden] {
+  display: none;
 }
 
-/* Older markup without a tab row: share the row with "Collapse all". */
-.cpp-toolbar-inline {
-  margin-right: 0;
+/* The island belongs to the Classwork page. Classroom's own dialogs (Create,
+ * Reuse post, a post's details) are page-level surfaces drawn over everything,
+ * and the island is fixed to the window, so without this it floats over the
+ * dialog and stays clickable while one is open. */
+.cpp-toolbar[data-modal-open='true'] {
+  display: none !important;
 }
 
-/* Sized to be useful but never to crowd out Classroom's own header buttons:
- * it takes a fixed slot, shrinks when the row is tight and never grows. */
+/* Sized to be useful, never so wide that the panel leaves the window. */
 .cpp-toolbar .cpp-search-bar {
   flex: 0 1 200px;
   width: 200px;
@@ -203,6 +219,32 @@
 .cpp-toolbar .cpp-sort-toggle {
   margin: 0;
   flex: none;
+}
+
+/* Narrow windows: the icons speak for themselves and the search box shrinks,
+ * so the island stays a small pill that fits the window. Every control keeps
+ * its aria-label and title.
+ *
+ * These win over the inline look copied from Classroom's "Collapse all"
+ * button, which is applied per-element at runtime. */
+@media (max-width: 720px) {
+  .cpp-toolbar .cpp-sort-toggle {
+    min-width: 0 !important;
+    padding: 6px 9px !important;
+  }
+
+  .cpp-toolbar .cpp-sort-text {
+    display: none !important;
+  }
+
+  .cpp-toolbar .cpp-search-bar {
+    flex: 0 1 120px !important;
+    width: 120px !important;
+  }
+
+  .cpp-toolbar .cpp-search-status {
+    display: none !important;
+  }
 }
 
 /* The icon of the Collapse all button, sized like the Reverse order icon. */
@@ -267,6 +309,116 @@
   align-self: stretch;
   width: auto;
   margin: 8px 24px 12px;
+}
+
+/* The box rides in a strip laid over the top of the reuse list, so it is there
+ * before the first post and stays put while the posts scroll under it. The strip
+ * is fixed to the page and lives outside the dialog on purpose: Classroom's
+ * renderer deletes nodes it did not render, and it removed this strip wherever
+ * inside the dialog it was put. The list is given top padding for the strip's
+ * height, so no post sits behind it. */
+.cpp-search-dock {
+  position: fixed;
+  z-index: 2147483000;
+  box-sizing: border-box;
+  padding: 8px 24px 10px;
+  background: #ffffff;
+  border-radius: 0 0 8px 8px;
+  box-shadow: 0 2px 4px rgba(60, 64, 67, 0.2);
+}
+
+.cpp-search-dock .cpp-search-dialog {
+  margin: 0;
+}
+
+/* Loading line across the top of the strip: indeterminate, because the number
+ * of posts in a class is what we are finding out. */
+.cpp-reuse-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 3px;
+  overflow: hidden;
+  background: rgba(11, 87, 208, 0.15);
+}
+
+.cpp-reuse-progress span {
+  display: block;
+  width: 40%;
+  height: 100%;
+  background: #0b57d0;
+  animation: cpp-reuse-progress 1.2s ease-in-out infinite;
+}
+
+.cpp-reuse-progress[hidden] {
+  display: none !important;
+}
+
+@keyframes cpp-reuse-progress {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cpp-reuse-progress span {
+    width: 100%;
+    opacity: 0.6;
+    animation: none;
+  }
+}
+
+/* Toast under the strip while a class's remaining posts are fetched, so the
+ * silent scrolling happens with something on screen telling the user why. */
+.cpp-reuse-toast {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 18px;
+  background: rgba(32, 33, 36, 0.95);
+  color: #ffffff;
+  font: 500 13px/1.2 Roboto, Arial, sans-serif;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  pointer-events: none;
+  white-space: nowrap;
+  z-index: 1;
+}
+
+.cpp-reuse-toast::before {
+  content: '';
+  width: 12px;
+  height: 12px;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #ffffff;
+  border-radius: 50%;
+  animation: cpp-spin 0.9s linear infinite;
+  flex: none;
+}
+
+.cpp-reuse-toast[hidden],
+.cpp-reuse-toast-count[hidden] {
+  display: none !important;
+}
+
+.cpp-reuse-toast-count {
+  color: rgba(255, 255, 255, 0.75);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cpp-reuse-toast::before {
+    animation: none;
+    opacity: 0.7;
+  }
 }
 
 .cpp-search-icon {

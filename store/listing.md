@@ -21,7 +21,7 @@ screenshots, `classroom-feed.html` and the developer docs stay out of the packag
 **Short description (132 chars max):**
 
 ```
-Scrollable 5-post topic windows and a hover post mover on the Classroom Classwork tab, plus bulk select on To review.
+Scrollable 5-post Classwork topics, post search, a hover post mover, reuse-post search and To review bulk select.
 ```
 
 **Category:** Education
@@ -41,6 +41,8 @@ end-of-term review.
 CLASSWORK LAYOUT
 • Each topic becomes its own scroll area that shows 5 posts at a time, so long topics no
   longer stretch the whole page.
+• A search box in the Classwork toolbar filters every topic by post title and body: topics with
+  a match open so every hit is visible, the others step aside, and the box counts the matches.
 • The 5-post windows appear immediately and the rest of each topic's posts stream in behind
   them — Classroom's hidden "View more" batches are fetched for you, nearest topic first —
   so the page is usable at once and no topic waits on another. The newest published post is
@@ -49,8 +51,9 @@ CLASSWORK LAYOUT
   them off and Classwork keeps Google's own truncated lists, with each topic still behind
   "View more".
 • "View all" / "View fewer" expands a topic in place.
-• A toolbar at the top of Classwork, beside the tabs, holds a search box, a "Collapse all"
-  button and a "Reverse order" button that flips the order of posts in every topic.
+• The search box, a "Collapse all" button and a "Reverse order" button that flips the order
+  of posts in every topic float together in one compact panel just under Classroom's header
+  row, clear of the tabs' own Calendar, Drive and class-settings buttons.
 • Hover any post for an up arrow, a down arrow and a topic dot beside it: step the post up or
   down (the ends wrap around) or send it to another topic from the dot's picker, with a slide
   animation instead of dragging.
@@ -61,6 +64,13 @@ CLASSWORK LAYOUT
   stays visible.
 • Entering a class's Classwork never reloads the page — the view mounts fresh, so its posts
   load once — and coming back to that class keeps its layout and re-fetches nothing.
+
+REUSE POST
+• Create > Reuse post has a search box of its own: filter your classes by name, then the
+  chosen class's posts by title and content.
+• The chosen class's whole post list is fetched — a thin progress line and a small
+  "Loading posts…" toast with a running count while it works — so a post behind a later page
+  is never missed. Switching classes loads that class in full too.
 
 BULK SELECT ON TO REVIEW
 • A checkbox on each assignment in To review, with "Select all" and a floating action bar.

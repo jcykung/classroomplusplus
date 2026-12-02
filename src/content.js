@@ -2540,91 +2540,141 @@
 
   // --- Classwork header: search, Collapse all and Reverse order -----------
 
-  /** The Classwork tab itself, which only the header row carries. */
-  const CLASSWORK_TAB_RE = /^\/(?:u\/\d+\/)?w\/[^/]+\/t\/all$/;
-
-  /**
-   * The row at the top of Classwork that holds the tab strip and Google's own
-   * icon buttons (Calendar, Drive, class settings). Our controls live there,
-   * beside the tabs, so they stay put when Google redraws the topic toolbar and
-   * never scroll away with the posts.
-   */
-  function classworkHeaderRow() {
-    const tabs = Array.from(document.querySelectorAll('a[href]')).filter(
-      (a) => a.getClientRects().length > 0 && CLASSWORK_TAB_RE.test(linkPath(a))
-    );
-    for (const tab of tabs) {
-      const strip =
-        tab.closest('[role="list"]') ||
-        (tab.closest('[role="listitem"]') && tab.closest('[role="listitem"]').parentElement) ||
-        tab.parentElement;
-      if (!strip || strip.querySelectorAll('a[href]').length < 2) continue;
-
-      // Climb through single-child wrappers up to the row that also holds the
-      // icon buttons; walking further would leave the header band altogether.
-      let node = strip;
-      for (let depth = 0; depth < 4; depth++) {
-        const parent = node.parentElement;
-        if (!parent || parent.children.length !== 1) break;
-        node = parent;
-      }
-      const row = node.parentElement;
-      if (!row || row === document.body || row === document.documentElement) continue;
-      if (!row.getClientRects().length) continue;
-      return { row, after: node };
-    }
-    return null;
-  }
-
   function classworkToolbar() {
     return document.getElementById('cpp-toolbar');
   }
 
   /**
-   * Our controls ride in one container in Classroom's header row, right after
-   * the tabs. Pages without that row (older markup, fixtures) share the row
-   * that holds Google's own "Collapse all" instead.
+   * Our controls live in one floating panel, fixed to the top right of the
+   * window and attached straight to <body> rather than into any row of
+   * Classroom's.
+   *
+   * They used to ride in the header row beside the tabs, and even a measured,
+   * shrink-to-fit version of that box cost Google's tabs and its Calendar,
+   * Drive and settings buttons their room: the row squeezed those buttons
+   * until they vanished. Outside the page's layout the panel has no say over
+   * the size of anything Google draws.
    */
   function ensureClassworkToolbar() {
+    if (!document.body) return null;
     let toolbar = classworkToolbar();
-    const header = classworkHeaderRow();
-
-    if (header) {
-      if (!toolbar) {
-        toolbar = document.createElement('div');
-        toolbar.id = 'cpp-toolbar';
-        toolbar.className = 'cpp-ui cpp-toolbar';
-        toolbar.setAttribute('role', 'group');
-        toolbar.setAttribute('aria-label', 'Classroom++ tools');
-      }
-      toolbar.classList.remove('cpp-toolbar-inline');
-      if (
-        toolbar.parentElement !== header.row ||
-        toolbar.previousElementSibling !== header.after
-      ) {
-        header.row.insertBefore(toolbar, header.after.nextSibling);
-      }
-      return toolbar;
-    }
-
-    // Only a real collapse/expand control counts here: a stray button near a
-    // topic is not a toolbar, and anchoring to one made the box move later.
-    const collapseBtn = findCollapseAllButton();
-    if (!isCollapseControl(collapseBtn)) return null;
-    const target =
-      collapseBtn.closest('[data-is-tooltip-wrapper="true"]') ||
-      collapseBtn.closest('[data-is-touch-wrapper="true"]') ||
-      collapseBtn;
-    if (!target.parentNode) return null;
     if (!toolbar) {
       toolbar = document.createElement('div');
       toolbar.id = 'cpp-toolbar';
-      toolbar.className = 'cpp-ui cpp-toolbar cpp-toolbar-inline';
+      toolbar.className = 'cpp-ui cpp-toolbar';
+      toolbar.setAttribute('role', 'group');
+      toolbar.setAttribute('aria-label', 'Classroom++ tools');
     }
-    if (toolbar.parentElement !== target.parentNode || toolbar.nextElementSibling !== target) {
-      target.parentNode.insertBefore(toolbar, target);
-    }
+    if (toolbar.parentElement !== document.body) document.body.appendChild(toolbar);
+    // Being outside the page means the panel would keep floating over whatever
+    // Classroom shows next. Only a visible Classwork topic list earns it — but
+    // never take it away during a search: a query that matches nothing hides
+    // every topic, and taking the box down with them would leave no way to
+    // clear the query.
+    toolbar.hidden = !hasVisibleTopics() && !postSearchQuery;
+    positionClassworkToolbar(toolbar);
     return toolbar;
+  }
+
+  /** Gap between the island and Classroom's tabs row. */
+  const TOOLBAR_GAP = 10;
+  /** Never so high that the island leaves the window. */
+  const TOOLBAR_MIN_TOP = 8;
+
+  /**
+   * The tab strip holding the Classwork tab: the row the island belongs above.
+   *
+   * Found from the Classwork link rather than from any of Google's generated
+   * class names, which change without notice.
+   */
+  function classworkTabStrip() {
+    const tab = document.querySelector('a[href*="/t/all"]');
+    const list = tab && tab.closest('[role="list"]');
+    return list && list.getClientRects().length ? list : null;
+  }
+
+  /**
+   * Classroom's header row: the one holding both the class tabs and the
+   * Calendar and Drive links (with the settings button beside them). The first
+   * ancestor of the tab strip that carries those buttons is that row.
+   */
+  function classworkTopRow() {
+    const strip = classworkTabStrip();
+    if (!strip) return null;
+    for (let node = strip.parentElement; node && node !== document.body; node = node.parentElement) {
+      if (node.querySelector('a[href*="calendar.google.com"], a[href*="drive.google.com"]')) {
+        return node;
+      }
+    }
+    // Sheets without those links still wrap the strip in a tab box inside the
+    // row, so the row is the tab box's own parent.
+    const box = strip.parentElement;
+    return box && box.parentElement !== document.body ? box.parentElement : box;
+  }
+
+  /**
+   * A dialog Classroom has opened over the page: Create, Reuse post, a post's
+   * details. While one is open it owns the screen.
+   */
+  function openPageDialog() {
+    const selector = '[role="dialog"], [role="alertdialog"], [aria-modal="true"]';
+    for (const el of document.querySelectorAll(selector)) {
+      if (el.closest(`.${CLASS.ui}`)) continue;
+      if (el.getAttribute('aria-hidden') === 'true') continue;
+      const style = getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden') continue;
+      if (el.getClientRects().length) return el;
+    }
+    return null;
+  }
+
+  /**
+   * Stand the island aside while a dialog is open over Classwork. It is fixed to
+   * the window, so left alone it floats on top of the dialog and can be typed
+   * into through the backdrop.
+   */
+  function updateToolbarForModal() {
+    const toolbar = classworkToolbar();
+    if (!toolbar) return;
+    const open = !!openPageDialog();
+    if (open === (toolbar.getAttribute('data-modal-open') === 'true')) return;
+    if (open) toolbar.setAttribute('data-modal-open', 'true');
+    else toolbar.removeAttribute('data-modal-open');
+  }
+
+  let modalGuardTimer = 0;
+  function scheduleToolbarModalGuard() {
+    if (modalGuardTimer) return;
+    modalGuardTimer = window.setTimeout(() => {
+      modalGuardTimer = 0;
+      updateToolbarForModal();
+    }, 80);
+  }
+
+  /**
+   * Sit the island in the top right, just below Classroom's tabs row — the row
+   * holding the tabs and the Calendar, Drive and settings buttons — so it
+   * floats over the page instead of becoming part of that row.
+   *
+   * Classroom paints that row in stages (banner, tabs, join button), so the
+   * island is re-measured on every pass rather than placed once: a single
+   * measurement taken from whichever frame happened to be up during a reload is
+   * what left it at a different height each time. Writing the top only when it
+   * changes keeps the box still in between. A row with no box yet, or one
+   * scrolled out of the window, says nothing about where the island belongs, so
+   * the last good top stands.
+   */
+  function positionClassworkToolbar(toolbar) {
+    if (!toolbar || toolbar.hidden) return;
+    // Topics scroll with the page, so they only stand in for the row while the
+    // page is still at its top; a scrolled topic would drag the island along.
+    const row = classworkTopRow();
+    const anchor = row || (window.scrollY === 0 ? firstVisibleTopic() : null);
+    if (!anchor) return;
+    const rect = anchor.getBoundingClientRect();
+    if (rect.height < 20 || rect.top < 0) return;
+    const top = `${Math.max(TOOLBAR_MIN_TOP, Math.round(rect.bottom + TOOLBAR_GAP))}px`;
+    if (toolbar.style.top !== top) toolbar.style.top = top;
   }
 
   /** Search box, then Collapse all, then Reverse order. */
@@ -2647,6 +2697,21 @@
   function pruneClassworkToolbar() {
     const toolbar = classworkToolbar();
     if (toolbar && !toolbar.children.length) toolbar.remove();
+  }
+
+  /**
+   * Take every one of our controls out of Classroom's header row.
+   *
+   * Classroom reuses the same header row across the Stream, Classwork and
+   * People tabs. Leaving a control behind (the Collapse all button was never
+   * removed when Classwork went away) kept our flex box in that row on the
+   * other tabs, where it took the room Google's own Calendar, Drive and
+   * settings buttons needed — and those buttons disappeared with it.
+   */
+  function removeClassworkToolbar() {
+    removeSortToggleButton();
+    removePostSearchBar();
+    removeCollapseToggleButton();
   }
 
   /** Google's own visible label for its collapse control, in any language. */
@@ -2733,8 +2798,7 @@
 
   function ensureCollapseToggleButton() {
     const toolbar = classworkToolbar();
-    // Without the header row Google's own button is already beside ours.
-    if (!toolbar || toolbar.classList.contains('cpp-toolbar-inline')) {
+    if (!toolbar) {
       removeCollapseToggleButton();
       return;
     }
@@ -2772,6 +2836,8 @@
     if (textSpan) {
       textSpan.textContent = isReversed ? 'Reverse order: ON' : 'Reverse order';
     }
+    // The label is dropped in a tight header row; the tooltip keeps the name.
+    btn.title = isReversed ? 'Reverse order: ON' : 'Reverse order';
     if (sortButtonStyleSource && sortButtonStyleSource.isConnected) {
       styleSortButtonLike(btn, sortButtonStyleSource, isReversed);
     }
@@ -2827,9 +2893,7 @@
       });
     }
 
-    if (!toolbar.classList.contains('cpp-toolbar-inline')) {
-      ensureCollapseToggleButton();
-    }
+    ensureCollapseToggleButton();
     if (btn.parentElement !== toolbar) toolbar.appendChild(btn);
     orderClassworkToolbar(toolbar);
 
@@ -2931,9 +2995,9 @@
   /**
    * Two search boxes share one behaviour: text typed into the box filters the
    * posts it sits above by title and by body. The box at the top of Classwork
-   * filters every topic; the box that appears in the Create > Reuse post
-   * dialog, once a class has been chosen, filters that class's posts. Both
-   * only ever hide elements they own, and put everything back when cleared.
+   * filters every topic; the box in the Create > Reuse post dialog filters the
+   * class picker's classes, then the chosen class's posts. Both only ever hide
+   * elements they own, and put everything back when cleared.
    */
   let postSearchRaw = '';
   let postSearchQuery = '';
@@ -2944,11 +3008,38 @@
   let reuseRows = [];
   let reuseSearchRaw = '';
   let reuseSearchQuery = '';
+  /** Which list the box is filtering: a class's posts, or the class picker. */
+  let reuseMode = 'posts';
+  /** The sticky strip the box rides in, its loading line, and where it was put. */
+  let reuseDockEl = null;
+  let reuseProgressEl = null;
+  /** The toast that tells the user the rest of the class is being fetched. */
+  let reuseToastEl = null;
+  let reuseToastCountEl = null;
+  /** The list cell the strip is laid over, and the padding it holds open there. */
+  let reuseDockAnchorEl = null;
+  let reuseDockPad = 0;
+  let reuseDockFrame = 0;
+  /** Watches the open dialog for our strip being dropped, and puts it back. */
+  let reuseKeeper = null;
+  let reuseKeeperDialog = null;
+  let reuseKeepTimer = 0;
+  let reuseKeepTries = 0;
+
+  /** The dialog whose whole post list was asked for, and which class it was. */
+  let reuseLoadedDialog = null;
+  let reuseLoadedClass = '';
+  /** A newer load supersedes the one in flight, so a class switch is never lost. */
+  let reuseLoadGen = 0;
+  let reuseEmptyTimer = 0;
 
   const DIALOG_SELECTOR = '[role="dialog"], [aria-modal="true"]';
   /** Text that marks a dialog as the reuse-post flow when its rows carry no link. */
   const REUSE_LABEL_RE =
     /\breuse post\b|\breuse\b|\bréutiliser\b|\breutilizar\b|\bwiederverwenden\b|\briutilizza\b|\breaproveitar\b|重新使用|再使用/;
+  /** The control that asks a reuse list for its next page. */
+  const REUSE_MORE_RE =
+    /^(?:show|load|view|see)\s+more\b|^(?:afficher|voir)\s+plus\b|^mostrar\s+m[aá]s\b|^mehr\s+anzeigen\b/i;
 
   function normalizeQuery(value) {
     return String(value || '').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -2975,15 +3066,17 @@
     return bar;
   }
 
-  function updateSearchBarChrome(bar, count, hasQuery) {
+  function updateSearchBarChrome(bar, count, hasQuery, noun) {
     if (!bar) return;
     const clear = bar.querySelector('.cpp-search-clear');
     const status = bar.querySelector('.cpp-search-status');
     if (clear) clear.hidden = !hasQuery;
     if (!status) return;
+    const one = noun || 'post';
+    const many = one === 'class' ? 'classes' : `${one}s`;
     let text = '';
     if (hasQuery) {
-      text = count ? (count === 1 ? '1 post' : `${count} posts`) : 'No posts match';
+      text = count ? (count === 1 ? `1 ${one}` : `${count} ${many}`) : `No ${many} match`;
     }
     status.hidden = !hasQuery;
     if (status.textContent !== text) status.textContent = text;
@@ -3093,10 +3186,10 @@
   }
 
   /**
-   * The bar rides in the header toolbar beside the tabs, with the Collapse all
-   * and Reverse order buttons. Without that toolbar it is left out rather than
-   * put into the page flow above the posts, where inserting it after load would
-   * shift everything the user has already scrolled to.
+   * The bar rides in our floating panel with the Collapse all and Reverse order
+   * buttons. Without that panel it is left out rather than put into the page
+   * flow above the posts, where inserting it after load would shift everything
+   * the user has already scrolled to.
    */
   function ensureSearchBar() {
     const toolbar = ensureClassworkToolbar();
@@ -3118,11 +3211,12 @@
     bar.classList.add('cpp-search-inline');
     bar.classList.remove('cpp-search-block');
 
-    if (!toolbar.classList.contains('cpp-toolbar-inline')) {
-      ensureCollapseToggleButton();
-    }
+    ensureCollapseToggleButton();
     if (bar.parentElement !== toolbar) toolbar.insertBefore(bar, toolbar.firstElementChild);
     orderClassworkToolbar(toolbar);
+    // The row Classroom draws above the posts may have grown since the last
+    // pass, so put the island back under it.
+    positionClassworkToolbar(toolbar);
     updateSearchBarChrome(bar, postSearchMatches, !!postSearchQuery);
   }
 
@@ -3145,9 +3239,10 @@
   /**
    * The posts listed in the reuse dialog. Once a class is chosen, Classroom
    * renders that class's posts as listbox options carrying `data-stream-item-id`
-   * (see the "Select post" dialog); the class picker's own options carry no
-   * stream item id, which is what keeps the box off the "choose a class" step.
-   * Course work links and a reuse-labelled list cover older markup.
+   * (see the "Select post" dialog); the class picker's own options carry a
+   * course id instead, so this scan never mistakes a class for a post (the
+   * picker has its own scan in `reuseClassOptions`). Course work links and a
+   * reuse-labelled list cover older markup.
    */
   /**
    * The post options of a reuse list. The stream item id marks a post rather
@@ -3156,6 +3251,14 @@
   function reusePostOptions(scope) {
     const rows = new Set();
     for (const marked of Array.from(scope.querySelectorAll('[data-stream-item-id]'))) {
+      // The id by itself does not make something a post: Classroom also puts it
+      // on layout containers (the Assignment editor's whole body carries one),
+      // which are not lists and must never get a search box. A reused post is
+      // an option of a listbox, or a node inside one.
+      const inListbox = !!marked.closest('[role="listbox"]');
+      const isOption =
+        marked.getAttribute('role') === 'option' || !!marked.closest('[role="option"]');
+      if (!inListbox && !isOption) continue;
       const row = marked.closest('[role="option"], [role="listitem"], li') || marked;
       if (row === scope || !scope.contains(row)) continue;
       // Rows our own search hid have no box, but they are exactly the rows the
@@ -3195,9 +3298,97 @@
     return Array.from(dialog.querySelectorAll('li, [role="listitem"], [role="option"]')).filter(
       (row) =>
         !row.querySelector('li, [role="listitem"], [role="option"]') &&
-        row.getClientRects().length > 0 &&
+        // A row our own search hid still counts: it is a post of this class and
+        // has to come back when the query is cleared.
+        (row.getClientRects().length > 0 || row.classList.contains(CLASS.searchHidden)) &&
         searchableText(row).length > 0
     );
+  }
+
+  /**
+   * The class options of the picker step. They are listbox options too, but they
+   * carry a course id instead of a stream item id — that is what tells a class
+   * from a post. As with the posts, a row our own search hid is still a class.
+   */
+  function reuseClassOptions(dialog) {
+    return Array.from(dialog.querySelectorAll('[role="option"][data-course-id]')).filter(
+      (row) =>
+        (row.getClientRects().length > 0 || row.classList.contains(CLASS.searchHidden)) &&
+        searchableText(row).length > 0
+    );
+  }
+
+  /**
+   * The class picker's listbox, when this dialog is on that step. The label is
+   * what keeps an unrelated course list on another Classroom dialog from
+   * getting a search box of its own.
+   */
+  function reuseClassPickerBox(dialog) {
+    if (!dialog.querySelector('[role="option"][data-course-id]')) return null;
+    for (const box of Array.from(dialog.querySelectorAll('[role="listbox"]'))) {
+      if (!box.querySelector('[role="option"][data-course-id]')) continue;
+      if (/(?:class|course)/i.test(box.getAttribute('aria-label') || '')) return box;
+    }
+    return null;
+  }
+
+  /**
+   * Which class's posts are on screen, taken from its first post. Classroom
+   * keeps the same dialog shell when the user goes back and picks another
+   * class, so the posts alone say whether this is still the class that was
+   * loaded in full.
+   */
+  function reuseClassSignature(dialog) {
+    for (const row of reusePostOptions(dialog)) {
+      const marked = row.hasAttribute('data-stream-item-id')
+        ? row
+        : row.querySelector('[data-stream-item-id]');
+      if (marked) return marked.getAttribute('data-stream-item-id') || '';
+    }
+    return '';
+  }
+
+  /**
+   * Is this a class whose list was never fetched to the end? A dialog that has
+   * just opened, or a list whose first post is not the one that was loaded, is
+   * a class that still needs loading — including when the user switched
+   * classes without the picker being scanned in between.
+   */
+  function reuseNeedsLoad(dialog, signature) {
+    if (reuseLoadedDialog !== dialog) return true;
+    if (!signature) return false;
+    return reuseLoadedClass !== signature;
+  }
+
+  /** Whatever the box is filtering right now, and which kind of thing it is. */
+  function reuseTargets(dialog) {
+    const classes = reuseClassOptions(dialog);
+    if (classes.length) return { rows: classes, mode: 'classes' };
+    return { rows: collectReuseRows(dialog), mode: 'posts' };
+  }
+
+  /**
+   * Move the box between the class picker and the chosen class's posts. A query
+   * written for one list means nothing in the other — left in place it would
+   * hide every class the moment the picker came back — so the box is emptied.
+   */
+  function setReuseMode(mode) {
+    if (reuseMode === mode) return;
+    reuseMode = mode;
+    clearReuseHidden();
+    reuseSearchRaw = '';
+    reuseSearchQuery = '';
+    if (mode === 'classes') reuseLoadedDialog = null;
+    const input = reuseBarEl && reuseBarEl.querySelector('.cpp-search-input');
+    if (input) {
+      input.value = '';
+      input.placeholder = mode === 'classes' ? 'Search classes' : 'Search posts from this class';
+      input.setAttribute(
+        'aria-label',
+        mode === 'classes' ? 'Search classes to select' : 'Search posts to reuse'
+      );
+    }
+    updateSearchBarChrome(reuseBarEl, 0, false, mode === 'classes' ? 'class' : 'post');
   }
 
   /** The deepest element that contains every listed post. */
@@ -3212,19 +3403,187 @@
     return null;
   }
 
+  /** Is this element in the page and DRAWN? A parked node has no box. */
+  function elOnScreen(el) {
+    return !!el && el.isConnected && el.getClientRects().length > 0;
+  }
+
   /**
-   * Where the box goes: above the list's scroll shell and below the dialog's
-   * heading, so scrolling the posts never carries the box out of view.
+   * The list cell the strip is laid over: the listbox's own parent, so the strip
+   * still has somewhere to sit while Classroom has the list itself hidden.
    */
-  function reuseBarAnchor(rows, dialog) {
-    let node = rows[0].closest('[role="listbox"]') || commonAncestorOf(rows);
-    if (!node || node === dialog) return null;
-    while (node.parentElement && node.parentElement !== dialog) {
-      const parent = node.parentElement;
-      if (parent.querySelector('h1, h2, h3, [role="heading"]')) break;
-      node = parent;
+  function reuseDockAnchor(dialog, rows) {
+    const geo = rows && rows.length ? rows : reusePostRows(dialog);
+    if (!geo.length) return null;
+    const box = (geo[0].closest && geo[0].closest('[role="listbox"]')) || null;
+    const cell = box && box.parentElement ? box.parentElement : null;
+    if (elOnScreen(cell)) return cell;
+    if (elOnScreen(box)) return box;
+    const list = commonAncestorOf(geo);
+    return elOnScreen(list) ? list : null;
+  }
+
+  /**
+   * Give the list back the top padding the strip was holding open. Only padding
+   * we put there is taken back: a value that came with the list, or with a node
+   * Classroom cloned from a padded list, is not ours to clear.
+   */
+  function releaseDockPadding() {
+    const anchor = reuseDockAnchorEl;
+    if (anchor && anchor.isConnected && anchor.dataset.cppDockPad === '1') {
+      anchor.style.paddingTop = anchor.dataset.cppDockPadPrev || '';
+      delete anchor.dataset.cppDockPadPrev;
+      delete anchor.dataset.cppDockPad;
     }
-    return node.parentElement ? { host: node.parentElement, before: node } : null;
+    reuseDockAnchorEl = null;
+    reuseDockPad = 0;
+  }
+
+  /**
+   * Put the box over the top of the list, and hold the list's first post below
+   * it. The box is deliberately NOT inside the dialog: Classroom's renderer
+   * deletes nodes it did not render, and it did exactly that to this strip and
+   * to the box inside it wherever inside the dialog they were put — in the list,
+   * beside it, in the list's column. Fixed to the page, the strip is never in
+   * the tree Classroom walks, so there is nothing for it to delete and nothing
+   * to put back. Only the strip's own style and the list's top padding change;
+   * an aligned strip changes nothing.
+   */
+  function placeReuseDock(dialog, rows) {
+    const dock = reuseDockEl;
+    if (!dock || !dialog || !dialog.isConnected || !elOnScreen(dialog)) return false;
+    const anchor = reuseDockAnchor(dialog, rows);
+    if (!anchor) return false;
+    if (dock.parentElement !== document.body) document.body.appendChild(dock);
+    const area = anchor.getBoundingClientRect();
+    if (!area.width) return false;
+    const height = Math.round(dock.getBoundingClientRect().height) || 0;
+    const width = Math.round(area.width) + 'px';
+    const left = Math.round(area.left) + 'px';
+    const top = Math.round(area.top) + 'px';
+    if (dock.style.width !== width) dock.style.width = width;
+    if (dock.style.left !== left) dock.style.left = left;
+    if (dock.style.top !== top) dock.style.top = top;
+    if (anchor !== reuseDockAnchorEl) {
+      releaseDockPadding();
+      reuseDockAnchorEl = anchor;
+      // A node Classroom cloned from the list we padded carries our padding; it
+      // is not the list's own, so it must not come back when the strip leaves.
+      anchor.dataset.cppDockPadPrev =
+        anchor.style.paddingTop === height + 'px' ? '' : anchor.style.paddingTop || '';
+      anchor.dataset.cppDockPad = '1';
+    }
+    const pad = height + 'px';
+    if (anchor.style.paddingTop !== pad) anchor.style.paddingTop = pad;
+    reuseDockPad = height;
+    if (!elOnScreen(dock)) return false;
+    reuseKeepTries = 0;
+    return true;
+  }
+
+  /**
+   * Is the strip in the page, over the top of the list, with the list still held
+   * open under it? Anything else is a spot Classroom has moved out from under it.
+   */
+  function dockSettled(dialog) {
+    const dock = reuseDockEl;
+    const anchor = reuseDockAnchorEl;
+    if (!dock || !anchor || !dialog) return false;
+    if (dock.parentElement !== document.body) return false;
+    if (!elOnScreen(dock) || !anchor.isConnected || !elOnScreen(anchor)) return false;
+    if (!dialog.contains(anchor)) return false;
+    if (Math.abs(dock.getBoundingClientRect().top - anchor.getBoundingClientRect().top) > 1) {
+      return false;
+    }
+    return anchor.dataset.cppDockPad === '1' && anchor.style.paddingTop === reuseDockPad + 'px';
+  }
+
+  /** Follow the dialog when it scrolls, the window resizes, or the list moves. */
+  function trackReuseDock() {
+    if (reuseDockFrame) return;
+    reuseDockFrame = window.requestAnimationFrame(() => {
+      reuseDockFrame = 0;
+      const dialog = reuseDialogEl;
+      if (!reuseDockEl || !dialog) return;
+      if (!dialog.isConnected || !elOnScreen(dialog)) {
+        removeReuseSearch();
+        return;
+      }
+      if (!dockSettled(dialog)) keepReuseBar(dialog);
+    });
+  }
+
+  /** The dialog scrolls and the page does not: listen in the capture phase. */
+  function watchReuseDock() {
+    window.addEventListener('scroll', trackReuseDock, true);
+    window.addEventListener('resize', trackReuseDock);
+  }
+
+  function unwatchReuseDock() {
+    window.removeEventListener('scroll', trackReuseDock, true);
+    window.removeEventListener('resize', trackReuseDock);
+    if (reuseDockFrame) {
+      window.cancelAnimationFrame(reuseDockFrame);
+      reuseDockFrame = 0;
+    }
+  }
+
+  function stopReuseKeeper() {
+    if (reuseKeeper) {
+      reuseKeeper.disconnect();
+      reuseKeeper = null;
+    }
+    reuseKeeperDialog = null;
+    reuseKeepTries = 0;
+    if (reuseKeepTimer) {
+      window.clearTimeout(reuseKeepTimer);
+      reuseKeepTimer = 0;
+    }
+  }
+
+  /**
+   * Watch the open dialog itself. Classroom's renderer drops nodes it does not
+   * know about — the strip, the box inside it, sometimes the list around them —
+   * and waiting for the next scan to notice is what made the box look gone for
+   * good. This puts it back in the same task, before the page is painted
+   * without it.
+   */
+  function armReuseKeeper(dialog) {
+    if (!dialog || reuseKeeperDialog === dialog) return;
+    stopReuseKeeper();
+    reuseKeeperDialog = dialog;
+    reuseKeeper = new MutationObserver(() => {
+      if (reuseDialogEl !== dialog) return;
+      if (dockSettled(dialog)) {
+        reuseKeepTries = 0;
+        return;
+      }
+      keepReuseBar(dialog);
+    });
+    reuseKeeper.observe(dialog, { childList: true, subtree: true });
+  }
+
+  /** Put the box back where it belongs, without waiting for a scan. */
+  function keepReuseBar(dialog) {
+    if (!dialog || !dialog.isConnected || !reuseDockEl) return;
+    if (!dockSettled(dialog)) {
+      const targets = reuseTargets(dialog);
+      setReuseMode(targets.mode);
+      const rows = targets.rows;
+      if (rows.length) reuseRows = rows;
+      if (reuseRows.length && placeReuseDock(dialog, reuseRows)) {
+        if (reuseSearchQuery && reuseBarEl && reuseBarEl.isConnected) applyReuseSearch();
+      }
+    }
+    // Keep trying while the dialog is open: one page of a class can take
+    // seconds, and giving up early is what left the box missing for good.
+    if (!dockSettled(dialog) && !reuseKeepTimer && reuseKeepTries < 120) {
+      reuseKeepTries++;
+      reuseKeepTimer = window.setTimeout(() => {
+        reuseKeepTimer = 0;
+        if (reuseDialogEl === dialog) keepReuseBar(dialog);
+      }, 120);
+    }
   }
 
   function findReuseDialog() {
@@ -3242,15 +3601,19 @@
     // The listbox holding the post options is then the only marker, so its
     // surroundings are checked too.
     for (const box of Array.from(document.querySelectorAll('[role="listbox"]'))) {
-      if (!reusePostOptions(box).length) continue;
+      const classes = !!box.querySelector('[role="option"][data-course-id]');
+      if (!classes && !reusePostOptions(box).length) continue;
       add(box.closest(DIALOG_SELECTOR));
       add(box.closest('[aria-modal], [role="presentation"], [role="region"]'));
-      add(box.parentElement);
+      // A class list is reached through its dialog: the list's own parent cell
+      // is not a dialog and must never be mistaken for one.
+      if (!classes) add(box.parentElement);
     }
 
     for (const dialog of candidates) {
       if (!dialog.isConnected || !dialog.getClientRects().length) continue;
       if (reusePostRows(dialog).length >= 1) return dialog;
+      if (reuseClassPickerBox(dialog)) return dialog;
     }
     return null;
   }
@@ -3288,7 +3651,12 @@
       row.classList.toggle(CLASS.searchHidden, !hit);
       if (hit) matches++;
     }
-    updateSearchBarChrome(reuseBarEl, matches, !!query);
+    updateSearchBarChrome(
+      reuseBarEl,
+      matches,
+      !!query,
+      reuseMode === 'classes' ? 'class' : 'post'
+    );
   }
 
   function setReuseSearch(value) {
@@ -3303,23 +3671,41 @@
       reuseDialogEl.isConnected &&
       reuseDialogEl.getClientRects().length
     ) {
-      reuseRows = collectReuseRows(reuseDialogEl);
+      const targets = reuseTargets(reuseDialogEl);
+      if (targets.rows.length) reuseRows = targets.rows;
     }
     applyReuseSearch();
   }
 
   function removeReuseSearch() {
-    if (reuseBarEl) reuseBarEl.remove();
+    unwatchReuseDock();
+    releaseDockPadding();
+    if (reuseDockEl) reuseDockEl.remove();
+    else if (reuseBarEl) reuseBarEl.remove();
+    stopReuseKeeper();
+    cancelReuseEmptyCheck();
     clearReuseHidden();
     for (const row of reuseRows) row.classList.remove(CLASS.searchHidden);
     reuseBarEl = null;
+    reuseDockEl = null;
+    reuseProgressEl = null;
+    reuseToastEl = null;
+    reuseToastCountEl = null;
     reuseDialogEl = null;
     reuseRows = [];
     reuseSearchRaw = '';
     reuseSearchQuery = '';
+    reuseMode = 'posts';
+    reuseLoadedDialog = null;
+    reuseLoadedClass = '';
+    reuseLoadGen++;
   }
 
-  /** The element that scrolls the listed posts, when the list sits in one. */
+  /**
+   * The element that scrolls the listed posts, when the list sits in one. This
+   * can be the scroller inside Classroom's listbox, which is the right node to
+   * scroll for the next page — but it is never a place to put the box.
+   */
   function reuseScrollShell(rows, dialog) {
     let node = commonAncestorOf(rows);
     while (node && node !== dialog && node !== document.body && node.parentElement) {
@@ -3329,77 +3715,337 @@
     return null;
   }
 
+  /** A "Show more"/"Load more" control inside the dialog, when it has one. */
+  function reuseLoadMoreButton(dialog) {
+    for (const btn of dialog.querySelectorAll('button, [role="button"]')) {
+      if (!btn.getClientRects().length || btn.closest(`.${CLASS.ui}`)) continue;
+      const text = (btn.textContent || '').replace(/\s+/g, ' ').trim();
+      if (REUSE_MORE_RE.test(text)) return btn;
+    }
+    return null;
+  }
+
+  /** The element the dialog's posts scroll in, when they sit in one. */
+  function reuseListScroller(rows, dialog) {
+    const shell = reuseScrollShell(rows, dialog);
+    if (shell) return shell;
+    if (dialog.scrollHeight > dialog.clientHeight + 8) return dialog;
+    return null;
+  }
+
+  // Classroom lists a class's posts a page at a time, so a box that only looks
+  // at the rows on screen could never find a post on a later page. Scroll the
+  // list (or press its "Show more") to ask for the next page, until two waves in
+  // a row bring nothing new.
+  const REUSE_MAX_LOAD_WAVES = 150;
+  const REUSE_LOAD_WAIT_MS = 400;
+  // Classroom fetches a page on demand, and a slow page can take seconds. Only
+  // a long stretch with nothing new means the class has no more posts: the old
+  // three quick waves gave up mid-class whenever a page was slow, which is why
+  // a second class sometimes stopped loading after a few pages.
+  const REUSE_LOAD_QUIET_WAVES = 10;
+
+  /**
+   * The thin line across the top of the strip, plus the toast that spells out
+   * what is happening: the list is being filled in.
+   */
+  function setReuseProgress(on, count) {
+    if (reuseProgressEl) reuseProgressEl.hidden = !on;
+    if (reuseToastEl) {
+      reuseToastEl.hidden = !on;
+      if (reuseToastCountEl) {
+        const n = Number(count) || 0;
+        reuseToastCountEl.textContent = n ? `${n} found` : '';
+        reuseToastCountEl.hidden = !n;
+      }
+    }
+  }
+
+  /**
+   * Hide the posts while they are paged through. Only the box holding the
+   * options is hidden, never the scroll area around it: that area has to keep
+   * scrolling for Classroom to hand over the next page, and it is the thing the
+   * dialog is sized by — hiding it is what stopped the pages arriving and left
+   * the dialog taller afterwards. A hidden element keeps its layout, so the list
+   * still scrolls, still asks for its next page, and its rows still measure; the
+   * user just does not watch it jump to the bottom and back on every page.
+   */
+  function hideListForLoad(rows, dialog) {
+    const target = commonAncestorOf(rows);
+    if (!target || target === dialog || target === document.body || !target.isConnected) return null;
+    // The box sits above the list, never in it; if it is somehow in here, leave
+    // this node alone rather than hiding the box along with the posts.
+    if (reuseDockEl && target.contains(reuseDockEl)) return null;
+    const visible = target.style.visibility === 'hidden' ? '' : target.style.visibility;
+    target.style.visibility = 'hidden';
+    return { list: target, visible };
+  }
+
+  /**
+   * Ask Classroom for every post of the chosen class, not just the page it
+   * rendered. Silent on the page: a thin line across the top of the box is the
+   * only sign, and the list is put back where the user had it once done.
+   */
+  async function loadAllReusePosts(dialog) {
+    if (!dialog || !dialog.isConnected) return;
+    // A new request takes over from the pass in flight instead of being dropped:
+    // choosing another class while a page is still loading must still load that
+    // class in full.
+    const gen = ++reuseLoadGen;
+    reuseLoadedDialog = dialog;
+    reuseLoadedClass = reuseClassSignature(dialog);
+    let startScroller = null;
+    let startTop = 0;
+    let hiddenList = null;
+    try {
+      let last = -1;
+      let stable = 0;
+      for (
+        let wave = 0;
+        wave < REUSE_MAX_LOAD_WAVES && stable < REUSE_LOAD_QUIET_WAVES;
+        wave++
+      ) {
+        const rows = collectReuseRows(dialog);
+        if (rows.length === last) stable++;
+        else {
+          stable = 0;
+          last = rows.length;
+        }
+        const more = reuseLoadMoreButton(dialog);
+        const scroller = reuseListScroller(rows, dialog);
+        if (!more && !scroller) break;
+        if (wave === 0) {
+          startScroller = scroller;
+          startTop = scroller ? scroller.scrollTop : 0;
+        }
+        setReuseProgress(true, rows.length);
+        if (more) {
+          triggerClick(more);
+        } else {
+          // Page through it with the posts hidden: the line at the top is the
+          // only thing to watch, not the list racing to its end each wave. The
+          // box holding the options can be handed back as a new node between
+          // pages, so whatever holds them now is hidden again on every wave.
+          hiddenList = hideListForLoad(collectReuseRows(dialog), dialog) || hiddenList;
+          scroller.scrollTop = scroller.scrollHeight;
+          scroller.dispatchEvent(new Event('scroll', { bubbles: true }));
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, REUSE_LOAD_WAIT_MS));
+        if (gen !== reuseLoadGen) return;
+        if (!dialog.isConnected || reuseDialogEl !== dialog || reuseMode === 'classes') return;
+        reuseRows = collectReuseRows(dialog);
+        setReuseProgress(true, reuseRows.length);
+        // A page Classroom drew by replacing the scroll area leaves the strip
+        // beside a node that is no longer there; put it back now, not later.
+        if (!dockSettled(dialog) && reuseRows.length) placeReuseDock(dialog, reuseRows);
+        // Posts that arrive behind a query are filtered like the rest.
+        if (reuseSearchQuery) applyReuseSearch();
+      }
+    } finally {
+      if (hiddenList && hiddenList.list.isConnected) {
+        hiddenList.list.style.visibility = hiddenList.visible;
+      }
+      // A superseded pass leaves the strip and list to the newer one.
+      if (gen !== reuseLoadGen) return;
+      if (reuseDialogEl === dialog) setReuseProgress(false);
+      if (reuseDialogEl === dialog && dialog.isConnected) {
+        const rows = collectReuseRows(dialog);
+        if (rows.length) reuseRows = rows;
+        // The load was ours, not the user's, so leave the list where they had
+        // it. Classroom hands back a replacement list while it draws the last
+        // page, so find whichever node scrolls the posts now instead of the one
+        // we started on — left at the bottom, the list hides its own top, and
+        // with it anything sitting there.
+        const scroller = startScroller && startScroller.isConnected
+          ? startScroller
+          : reuseListScroller(rows, dialog);
+        if (scroller && scroller.scrollTop !== startTop) scroller.scrollTop = startTop;
+        // The last page is drawn after our final scroll, so make sure the box is
+        // still on screen next to the list that is on screen now.
+        if (reuseDockEl && !dockSettled(dialog) && reuseRows.length) placeReuseDock(dialog, reuseRows);
+        applyReuseSearch();
+        // One more tracked pass after the render settles, in case Classroom
+        // replaced the list's shell along with the last page.
+        scheduleDialogSearch();
+      }
+    }
+  }
+
+  const REUSE_EMPTY_GRACE_MS = 700;
+  // Classroom can take seconds to draw a freshly fetched page, and it empties
+  // the list while it does. Waiting a moment and then taking the box away is
+  // what made it vanish exactly when the loading finished.
+  const REUSE_EMPTY_LONG_MS = 4000;
+
+  /** The class picker step, which has options but no posts. */
+  function reuseShowsClassPicker(dialog) {
+    return !!dialog.querySelector('[role="option"][data-course-id]');
+  }
+
+  /**
+   * The dialog keeps its shell while Classroom swaps the list inside it, so an
+   * empty list means nothing for a moment. The picker is empty only while it is
+   * being drawn, so it gets a short grace; a class's list can take seconds and
+   * gets a long one.
+   */
+  function cancelReuseEmptyCheck() {
+    if (!reuseEmptyTimer) return;
+    window.clearTimeout(reuseEmptyTimer);
+    reuseEmptyTimer = 0;
+  }
+
+  function scheduleReuseEmptyCheck() {
+    if (reuseEmptyTimer) return;
+    const current = reuseDialogEl;
+    const wait = current && reuseShowsClassPicker(current) ? REUSE_EMPTY_GRACE_MS : REUSE_EMPTY_LONG_MS;
+    reuseEmptyTimer = window.setTimeout(() => {
+      reuseEmptyTimer = 0;
+      const dialog = reuseDialogEl;
+      if (!dialog) return;
+      if (!dialog.isConnected || !dialog.getClientRects().length) {
+        removeReuseSearch();
+        return;
+      }
+      // An empty list is Classroom drawing the picker or the next page of a
+      // class. The box sits outside the list and belongs to both steps, so
+      // there is nothing to take away: look again instead of leaving the user
+      // without a search box.
+      scheduleDialogSearch();
+    }, wait);
+  }
+
   /**
    * Put the box above the chosen class's posts, once — then leave it alone.
-   * Measuring a spot again on every re-render moved the box around while the
-   * user typed, which is what made the dialog jump and lose its scroll position.
+   * Classroom repaints the list while it loads; the box keeps its node, its
+   * query and its spot through those repaints instead of being rebuilt.
    */
   function syncReuseSearch() {
-    const dialog = findReuseDialog();
+    const found = findReuseDialog();
+    // The dialog outlives a repaint of its list: Classroom empties the listbox
+    // while it fetches another page, and taking the box down for those moments
+    // is what made it appear and then vanish.
+    const tracked =
+      reuseDialogEl && reuseDialogEl.isConnected && reuseDialogEl.getClientRects().length
+        ? reuseDialogEl
+        : null;
+    const dialog = found || tracked;
     if (!dialog) {
       removeReuseSearch();
       return;
     }
 
-    // Already set up for this dialog: the box stays exactly where it was put,
-    // and only the rows it filters are kept up to date.
-    if (dialog === reuseDialogEl && reuseBarEl && reuseBarEl.isConnected) {
-      const rows = collectReuseRows(dialog);
+    // The picker step and the post list share one dialog, so the box follows
+    // the dialog from one to the other instead of being taken down and rebuilt.
+    const targets = reuseTargets(dialog);
+
+    // Same dialog, same box: keep the node being typed into, put it back if a
+    // repaint dropped it, and keep the filter on whatever rows are there now.
+    if (dialog === reuseDialogEl && reuseBarEl) {
+      setReuseMode(targets.mode);
+      const rows = targets.rows.length ? targets.rows : reuseRows;
+      if (targets.rows.length) reuseRows = rows;
+      armReuseKeeper(dialog);
+      // A repaint can drop the box out of its strip. The strip is ours and lives
+      // in the page, but the box inside it is ours too: put it back without
+      // needing the posts to exist.
+      if (reuseBarEl.parentElement !== reuseDockEl) reuseDockEl.append(reuseBarEl);
+      // Over the top of whatever list is on screen now. While the list is where
+      // it was this moves nothing; when Classroom has swapped the list out, the
+      // strip follows the new one — the picker's list included.
+      if (!placeReuseDock(dialog, rows)) scheduleDialogSearch();
       if (!rows.length) {
-        removeReuseSearch();
+        // The list is empty while Classroom fetches or draws a page. Restart
+        // the clock each pass: a list that keeps churning is still being drawn.
+        cancelReuseEmptyCheck();
+        scheduleReuseEmptyCheck();
         return;
       }
-      reuseRows = rows;
+      cancelReuseEmptyCheck();
+      // A class was just chosen on the picker step: fetch the rest of its posts
+      // now, so a search can find a post Classroom has not drawn yet.
+      if (
+        reuseMode === 'posts' &&
+        reuseNeedsLoad(dialog, reuseClassSignature(dialog))
+      ) {
+        loadAllReusePosts(dialog);
+      }
       // Re-apply an active filter only: with no query every row is already
       // shown, and this keeps the DOM untouched while the user types.
-      if (reuseSearchQuery) applyReuseSearch();
+      if (reuseSearchQuery && reuseBarEl.isConnected) applyReuseSearch();
       return;
     }
 
-    const rows = collectReuseRows(dialog);
+    const rows = targets.rows;
     if (!rows.length) {
-      removeReuseSearch();
+      // Nothing to search yet. Look again shortly rather than forgetting the
+      // dialog, so a repaint that emptied the list cannot lose the box.
+      if (dialog === reuseDialogEl) scheduleDialogSearch();
       return;
     }
 
-    if (reuseBarEl) reuseBarEl.remove();
+    if (reuseDockEl) reuseDockEl.remove();
+    else if (reuseBarEl) reuseBarEl.remove();
     if (dialog !== reuseDialogEl) {
       // A dialog that opens later starts with an empty box, and the posts an
       // earlier query hid in this one are put back.
+      for (const row of reuseRows) row.classList.remove(CLASS.searchHidden);
       clearReuseHidden();
       reuseSearchRaw = '';
       reuseSearchQuery = '';
+      reuseMode = 'posts';
+      releaseDockPadding();
     }
+    cancelReuseEmptyCheck();
     reuseDialogEl = dialog;
+    reuseRows = rows;
+    const picker = targets.mode === 'classes';
+    reuseMode = targets.mode;
     reuseBarEl = buildSearchBar({
       id: 'cpp-reuse-search',
-      placeholder: 'Search posts from this class',
-      label: 'Search posts to reuse',
+      placeholder: picker ? 'Search classes' : 'Search posts from this class',
+      label: picker ? 'Search classes to select' : 'Search posts to reuse',
       className: 'cpp-search-dialog',
     });
     const input = reuseBarEl.querySelector('.cpp-search-input');
     if (input) input.value = reuseSearchRaw;
     wireSearchBar(reuseBarEl, setReuseSearch);
-    reuseRows = rows;
-
-    const spot = reuseBarAnchor(rows, dialog);
-    const list = commonAncestorOf(rows);
-    // With no anchor above the list, sit above the list's scroll shell instead
-    // of inside it: inside, the box scrolls out of view and fights the list for
-    // the dialog's scrollbar.
-    const shellEl = spot ? null : reuseScrollShell(rows, dialog);
-    const host = spot
-      ? spot.host
-      : shellEl && shellEl.parentElement
-        ? shellEl.parentElement
-        : list && list.parentElement
-          ? list.parentElement
-          : rows[0].parentElement;
-    const before = spot ? spot.before : shellEl || (list && list.parentElement ? list : rows[0]);
-    if (host && (reuseBarEl.parentElement !== host || reuseBarEl.nextElementSibling !== before)) {
-      host.insertBefore(reuseBarEl, before);
-    }
+    // The box and its loading line ride in one strip laid over the top of the
+    // list. It is appended to the page, not to the dialog: Classroom deletes
+    // nodes it did not render, wherever inside its dialog they are put.
+    reuseDockEl = document.createElement('div');
+    reuseDockEl.className = 'cpp-ui cpp-search-dock';
+    reuseProgressEl = document.createElement('div');
+    reuseProgressEl.className = 'cpp-reuse-progress';
+    reuseProgressEl.setAttribute('role', 'progressbar');
+    reuseProgressEl.setAttribute('aria-label', 'Loading every post');
+    reuseProgressEl.hidden = true;
+    reuseProgressEl.appendChild(document.createElement('span'));
+    // The toast rides under the strip, over the top of the list, so the user
+    // can see that the rest of the class is still being fetched. It is fixed
+    // with the strip and outside the dialog for the same reason the strip is.
+    reuseToastEl = document.createElement('div');
+    reuseToastEl.className = 'cpp-ui cpp-reuse-toast';
+    reuseToastEl.setAttribute('role', 'status');
+    reuseToastEl.setAttribute('aria-live', 'polite');
+    reuseToastEl.hidden = true;
+    const toastText = document.createElement('span');
+    toastText.className = 'cpp-reuse-toast-text';
+    toastText.textContent = 'Loading posts… ';
+    reuseToastCountEl = document.createElement('span');
+    reuseToastCountEl.className = 'cpp-reuse-toast-count';
+    reuseToastCountEl.setAttribute('aria-hidden', 'true');
+    reuseToastCountEl.hidden = true;
+    reuseToastEl.append(toastText, reuseToastCountEl);
+    reuseDockEl.append(reuseProgressEl, reuseBarEl, reuseToastEl);
+    armReuseKeeper(dialog);
+    watchReuseDock();
+    placeReuseDock(dialog, rows);
     applyReuseSearch();
+    // Only the page Classroom rendered is on the page at this point, so fetch
+    // the rest before the user starts looking for a post that is not in it.
+    if (!picker && reuseNeedsLoad(dialog, reuseClassSignature(dialog))) {
+      loadAllReusePosts(dialog);
+    }
   }
 
   let dialogSearchTimer = 0;
@@ -4485,10 +5131,15 @@
     if (onClassworkContent()) {
       ensureSortToggleButton();
       ensureSearchBar();
+    } else if (classworkToolbar()) {
+      // The other tabs draw their Calendar, Drive and settings buttons in the
+      // same header row; a control we leave behind there crowds them out.
+      removeClassworkToolbar();
     }
     // A dialog opened or grown through a style change only is not seen by the
     // MutationObserver, so the poll also checks for it.
     scheduleDialogSearch();
+    updateToolbarForModal();
   }
 
   /**
@@ -4612,8 +5263,7 @@
       if (isToReviewView()) {
         for (const container of Array.from(activeContainers)) teardown(container);
         removeAllMoveControls();
-        removeSortToggleButton();
-        removePostSearchBar();
+        removeClassworkToolbar();
         return;
       }
 
@@ -4624,11 +5274,10 @@
       // in the DOM, tearing down would strip a view we are about to reuse, so we
       // simply do nothing and let the next scan finish the job.
       if (!onClassworkContent()) {
-        // The Reverse order button lives in the global toolbar, outside the
-        // parked view, so it always goes away here.
-        removeSortToggleButton();
-        // So does the Classwork search box.
-        removePostSearchBar();
+        // The Reverse order, Collapse all and search controls live in the
+        // global header toolbar, outside the parked view, so they all go away
+        // here: on the Stream and People tabs that row belongs to Google.
+        removeClassworkToolbar();
         // A different view means these per-topic counters are no longer useful.
         expansionAttemptsByTopic.clear();
         const parkedTopics = document.querySelector('[data-topic-id]');
@@ -4783,12 +5432,17 @@
     return false;
   }
 
+  /** The first topic section with a box on screen, or null when none has. */
+  function firstVisibleTopic() {
+    for (const topic of document.querySelectorAll('[data-topic-id]')) {
+      if (topic.getClientRects().length) return topic;
+    }
+    return null;
+  }
+
   /** Does any topic section currently have a visible box on screen? */
   function hasVisibleTopics() {
-    for (const topic of document.querySelectorAll('[data-topic-id]')) {
-      if (topic.getClientRects().length) return true;
-    }
-    return false;
+    return !!firstVisibleTopic();
   }
 
   /**
@@ -4798,9 +5452,14 @@
    * Stream, Calendar, People, To-do) renders topics — so they decide on their
    * own, no URL or tab-name guessing. That is what makes every class behave the
    * same, whatever the route looks like.
+   *
+   * A typed search counts too. It only exists while the user is searching
+   * Classwork posts, and a query that matches nothing hides every topic — the
+   * very thing the checks above read — so without this the page would look like
+   * somewhere else and the search box would be torn down mid-search.
    */
   function onClassworkContent() {
-    return hasVisibleTopics() || isClassworkView();
+    return hasVisibleTopics() || isClassworkView() || !!postSearchQuery;
   }
 
   let lastPath = location.pathname;
@@ -4861,6 +5520,8 @@
     // box and its counter change nothing about the dialog, and rescanning for
     // it on those mutations made the dialog jump every time the box redrew.
     if (records.some((record) => !isOurNode(record.target))) scheduleDialogSearch();
+    // A dialog opening or closing changes what the island may sit over.
+    scheduleToolbarModalGuard();
 
     // Ignore DOM mutations while dragging posts or while background expansion
     // is streaming batches (triggerAutoExpansion runs a final scan when done).
@@ -5390,6 +6051,8 @@
         st.baseWindowHeight = 0;
         st.baseItemHeights = null;
       }
+      // The posts moved with the window, so the island follows them.
+      positionClassworkToolbar(classworkToolbar());
       scheduleScan();
     });
     window.addEventListener('popstate', onNavigationChange);

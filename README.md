@@ -26,9 +26,10 @@ Google LLC.
   the middle of the 5-post window, with upcoming drafts right below it. A topic lands there when
   its last batch arrives, even if you scrolled it while the rest of its posts were still coming.
 - **One toolbar at the top.** A search box, a **Collapse all** button and the **Reverse order**
-  button sit together in Classroom's header row, right beside the Classwork tabs, so they never
-  scroll away with the posts. The row's own Calendar, Drive and class-settings buttons keep their
-  place: the toolbar takes a fixed, shrinkable slot and never pushes them aside.
+  button float together in one compact panel just under Classroom's header row, so they never scroll
+  away with the posts. The row's own Calendar, Drive and class-settings buttons keep their exact
+  places, the panel tightens on narrow windows, and it steps out of the way while a Classroom dialog
+  is open.
 - **Reverse order.** The button flips the post order in every topic; its look is copied from
   Google's own "Collapse all" at runtime.
 - **Collapse all, up top.** The header's Collapse all clicks Google's own control beside the topics
@@ -47,10 +48,14 @@ Google LLC.
   Classwork never forces a page reload: the view mounts fresh, so its posts come from Classroom, and
   revisiting a class keeps its layout and does not fetch anything twice.
 
-### Reuse post: search the other class's posts
+### Reuse post: search classes and posts
 
-After **Create > Reuse post** and choosing a class, a search box appears above that class's posts and
-filters them by title and content as you type, so the post you want is quick to find.
+**Create > Reuse post** gets the same kind of search box, laid over the top of the list: on the class
+picker it filters classes by name, and once a class is chosen it stays put and filters that class's
+posts by title and content. The chosen class's whole post list is fetched — a thin progress line and a
+**Loading posts…** toast with a running count are the only signs — so a post on a later page can still
+be found. Going back and choosing another class loads that class in full too. The box appears only in
+this dialog; the Assignment editor never gets one.
 
 ### To review: bulk select
 
@@ -117,7 +122,7 @@ Runs every headless-Chrome fixture suite and prints PASS/FAIL for each assertion
 | `tests/interrupted-load-fixture.html` | A load paused by a tab switch resumes and finishes, with the next "View more" rendered late |
 | `tests/many-posts-fixture.html` | 12 topics × 50 posts: usable before any batch lands, a non-blocking status pill, no forced scroll, viewport-first loading, per-topic load timing, and every finished topic centred on its newest post |
 | `tests/inert-view-more-fixture.html` | A topic whose last batch leaves an enabled but inert "View more" button is retried once, not once per load run |
-| `tests/search-fixture.html` | The header toolbar (search, Collapse all, Reverse order beside the tabs), Classwork search (title and body matches, window stand-down, no-match state, clear/Esc) and the Reuse post search box (appears only once a class is chosen, filters, each new query starting over instead of stacking on the last, one box that stays put across rescans, clears every post back after a rescan, disappears with the dialog, also in an overlay with no dialog role) |
+| `tests/search-fixture.html` | The toolbar panel (search, Collapse all, Reverse order), Classwork search (title and body matches, window stand-down, no-match state, clear/Esc) and the Reuse post search box (class picker and post list sharing one box, every query starting over instead of stacking, one box that stays put across rescans and class switches, the whole class loaded with a progress line and a **Loading posts…** toast, a second class loaded in full, no box in an Assignment dialog, disappears with the dialog) |
 
 To measure a real class, use the page console (a content script's globals live in their own
 world, so `__classroomPlusPlus` is only visible after switching the console's context to
