@@ -172,13 +172,9 @@ and any open Classroom tab can then be read from the terminal. Chrome 158 no lon
 
 ## Packaging for the Chrome Web Store
 
-```sh
-sh tools/package.sh     # -> dist/classroom-plus-plus-<version>.zip
-```
-
-The archive contains only runtime files (manifest, popup, background, onboarding, changelog,
+Zip the runtime files by hand when uploading (manifest, popup, background, onboarding, changelog,
 icons, `src/`). Test fixtures, screenshots, developer docs and local Classroom captures are
-excluded.
+left out.
 
 Submission copy, permission justifications, data-usage answers and the review checklist live in
 [`store/listing.md`](store/listing.md).
@@ -196,7 +192,6 @@ Submission copy, permission justifications, data-usage answers and the review ch
 | `changelog.html` / `changelog.js` | Changelog |
 | `icons/` | 16/32/48/128 px icons |
 | `tests/` | Fixture suites and the runner |
-| `tools/package.sh` | Builds the Web Store zip |
 | `tools/make-icons.py` | Regenerates the icon set |
 | `tools/debug-chrome.sh` | Opens a separate Chrome window with a DevTools endpoint for live inspection |
 | `tools/cdp-eval.mjs` | Runs a read-only expression in a tab of that debug Chrome |

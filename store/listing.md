@@ -1,15 +1,10 @@
 # Chrome Web Store submission kit
 
-Copy-paste material for the Chrome Web Store developer dashboard, plus a packaging
-script so the uploaded `.zip` contains only runtime files.
+Copy-paste material for the Chrome Web Store developer dashboard.
 
 ## Package
 
-```sh
-sh tools/package.sh          # builds dist/classroom-plus-plus-<version>.zip
-```
-
-The archive contains exactly the files the extension needs at runtime:
+Zip the folder by hand for upload. The archive contains exactly the files the extension needs at runtime:
 `manifest.json`, `background.js`, `popup.html`, `popup.js`, `onboarding.html`,
 `onboarding.js`, `changelog.html`, `changelog.js`, `icons/` and `src/`. Tests, fixtures,
 screenshots, `classroom-feed.html` and the developer docs stay out of the package.
