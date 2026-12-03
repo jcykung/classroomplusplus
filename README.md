@@ -30,17 +30,18 @@ Google LLC.
   if you scrolled it while the rest of its posts were still coming, and again if Classroom
   re-renders the list.
 - **One toolbar at the top.** A search box, a **Collapse all** button, the **Reverse order** button
-  and, at the far right, a **Select** button float together in one compact panel just under
+  and, at the far right, a **Delete** button float together in one pill-shaped panel just under
   Classroom's header row, so they never scroll away with the posts. The panel belongs to the **All topics** view: choosing a
   single topic steps it aside, and choosing **All topics** brings it back. The row's own Calendar,
   Drive and class-settings buttons keep their exact places, the panel tightens on narrow windows,
   and it steps out of the way while a Classroom dialog is open.
-- **Delete posts in bulk.** **Select** puts a checkbox beside every post and turns into **Cancel**.
-  Tick one or more — shift-click to tick every post between the last one clicked and the one you
-  shift-clicked — and a **Delete (N)** button appears beside it; a confirmation dialog says how many
-  posts will go, and each one is deleted through its own Classroom menu and confirmation, one at a
-  time. The dialog reports the total when it finishes. **Cancel** (or leaving the mode) clears the
-  selection, so ticked posts are never a one-way trip into deleting them.
+- **Delete posts in bulk.** **Delete** puts a checkbox beside every post. Tick one or more —
+  shift-click to tick every post between the last one clicked and the one you shift-clicked — and
+  the button turns red, with a **Cancel** button appearing on its left; clicking it opens a
+  confirmation dialog that says how many posts will go, and each one is deleted through its own
+  Classroom menu and confirmation, one at a time. The dialog reports the total when it finishes.
+  **Cancel** (or leaving the mode) clears the selection, so ticked posts are never a one-way trip
+  into deleting them.
 - **Reverse order.** The button flips the post order in every topic; its look is copied from
   Google's own "Collapse all" at runtime.
 - **Collapse all, up top.** The header's Collapse all clicks Google's own control beside the topics

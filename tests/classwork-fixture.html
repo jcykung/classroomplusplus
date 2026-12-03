@@ -525,7 +525,8 @@ new MutationObserver(() => {
     // Its styling is copied from the Collapse all button. In the island's
     // compact mode (narrow windows) the labels are dropped and the padding is
     // deliberately tightened so the pill stays clear of Google's own header
-    // buttons; every other part of the look still comes from Collapse all.
+    // buttons; every other part of the look still comes from Collapse all,
+    // except the corner radius, which the island rounds into its own pill.
     const sortCS = getComputedStyle(sortBtn);
     const collapseCS = getComputedStyle(collapseAllBtn);
     const compactIsland =
@@ -536,9 +537,12 @@ new MutationObserver(() => {
         : sortCS.paddingTop === collapseCS.paddingTop && sortCS.paddingLeft === collapseCS.paddingLeft,
       `${sortCS.paddingTop}/${sortCS.paddingLeft} vs ${collapseCS.paddingTop}/${collapseCS.paddingLeft}` +
         (compactIsland ? ' (compact island)' : ''));
-    ok('sort button matches Collapse all corner radius',
-      sortCS.borderTopLeftRadius === collapseCS.borderTopLeftRadius,
-      `${sortCS.borderTopLeftRadius} vs ${collapseCS.borderTopLeftRadius}`);
+    const islandCS = toolbarEl ? getComputedStyle(toolbarEl) : null;
+    ok('sort button is a pill, rounded like the island',
+      !!islandCS &&
+        sortCS.borderTopLeftRadius === islandCS.borderTopLeftRadius &&
+        parseFloat(sortCS.borderTopLeftRadius) >= 100,
+      `${sortCS.borderTopLeftRadius} vs island ${islandCS && islandCS.borderTopLeftRadius}`);
     ok('sort button matches Collapse all border',
       sortCS.borderTopColor === collapseCS.borderTopColor && sortCS.borderTopWidth === collapseCS.borderTopWidth,
       `${sortCS.borderTopColor} vs ${collapseCS.borderTopColor}`);

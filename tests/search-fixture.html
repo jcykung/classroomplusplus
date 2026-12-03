@@ -256,8 +256,20 @@ fill('list-misc', [
       !!collapseProxy && !!toolbar && collapseProxy.parentElement === toolbar);
     ok('the toolbar panel holds the Reverse order button',
       !!reverseBtn && !!toolbar && reverseBtn.parentElement === toolbar);
-    ok('the toolbar panel holds the Select button',
+    ok('the toolbar panel holds the Delete button',
       !!selectBtn && !!toolbar && selectBtn.parentElement === toolbar);
+    // The island is a pill, and so is every button in it.
+    const radiusOf = (el) => (el ? getComputedStyle(el).borderTopLeftRadius : 'missing');
+    ok('the island buttons are pills like the panel itself',
+      !!toolbar &&
+        radiusOf(selectBtn) === radiusOf(toolbar) &&
+        radiusOf(collapseProxy) === radiusOf(toolbar) &&
+        radiusOf(reverseBtn) === radiusOf(toolbar) &&
+        parseFloat(radiusOf(toolbar)) >= 100,
+      toolbar
+        ? `panel=${radiusOf(toolbar)} delete=${radiusOf(selectBtn)} ` +
+          `collapse=${radiusOf(collapseProxy)} reverse=${radiusOf(reverseBtn)}`
+        : 'missing');
     // Google's own icon buttons share this row and must stay exactly as
     // Google drew them: nothing we add may take their room or hide them.
     const headerActions = document.getElementById('header-actions');
@@ -309,15 +321,15 @@ fill('list-misc', [
       !reverseLabelsHidden ||
         (!!reverseBtn.getAttribute('aria-label') && !!reverseBtn.title),
       reverseBtn && `hidden=${reverseLabelsHidden} title="${reverseBtn.title}"`);
-    // Select is the mode toggle, so it closes the row; Delete joins it just
+    // Delete is the mode toggle, so it closes the row; Cancel joins it just
     // before, hidden until a post is ticked.
-    ok('the panel is search, Collapse all, Reverse order, Delete, Select',
+    ok('the panel is search, Collapse all, Reverse order, Cancel, Delete',
       !!toolbar &&
         toolbar.children.length === 5 &&
         toolbar.children[0] === bar &&
         toolbar.children[1] === collapseProxy &&
         toolbar.children[2] === reverseBtn &&
-        toolbar.children[3] === document.getElementById('cpp-delete-posts') &&
+        toolbar.children[3] === document.getElementById('cpp-select-cancel') &&
         toolbar.children[4] === selectBtn,
       toolbar ? Array.from(toolbar.children).map((c) => c.id).join(',') : 'missing');
     ok('the Collapse all button mirrors Google\u2019s label',
@@ -1063,32 +1075,34 @@ fill('list-misc', [
       !!deletePost.querySelector('.cpp-post-check') &&
         !!otherPost.querySelector('.cpp-post-check'));
 
-    let deleteBtn = document.getElementById('cpp-delete-posts');
-    ok('Select mode turns the Select button into Cancel',
-      selectBtn.textContent.trim() === 'Cancel' &&
+    const cancelBtn = () => document.getElementById('cpp-select-cancel');
+    ok('the button still says Delete in selection mode',
+      selectBtn.textContent.trim() === 'Delete' &&
         selectBtn.getAttribute('aria-pressed') === 'true',
       `text="${selectBtn.textContent.trim()}" pressed=${selectBtn.getAttribute('aria-pressed')}`);
-    ok('the Select button is the rightmost control in the island',
+    ok('the Delete button is the rightmost control in the island',
       !!toolbar && toolbar.lastElementChild === selectBtn,
       toolbar ? `last=${toolbar.lastElementChild && toolbar.lastElementChild.id}` : 'missing');
-    ok('no Delete action appears until a post is ticked',
-      !!deleteBtn && deleteBtn.hidden,
-      deleteBtn ? `hidden=${deleteBtn.hidden}` : 'missing');
+    ok('no Cancel appears until a post is ticked',
+      !!cancelBtn() && cancelBtn().hidden,
+      cancelBtn() ? `hidden=${cancelBtn().hidden}` : 'missing');
 
     const firstBox = deletePost.querySelector('.cpp-post-check');
     firstBox.checked = true;
     firstBox.dispatchEvent(new Event('click', { bubbles: true }));
-    deleteBtn = document.getElementById('cpp-delete-posts');
-    ok('ticking a post brings up a Delete action beside Cancel',
-      !!deleteBtn && !deleteBtn.hidden &&
-        deleteBtn.textContent.trim() === 'Delete (1)' &&
-        /Delete 1 selected post/.test(deleteBtn.getAttribute('aria-label') || '') &&
-        selectBtn.textContent.trim() === 'Cancel',
-      deleteBtn && `text="${deleteBtn.textContent.trim()}" hidden=${deleteBtn.hidden}`);
+    ok('ticking a post turns Delete red and brings up Cancel beside it',
+      selectBtn.textContent.trim() === 'Delete' &&
+        selectBtn.classList.contains('cpp-delete-armed') &&
+        /rgb\(\s*179,\s*38,\s*30\s*\)/.test(getComputedStyle(selectBtn).backgroundColor) &&
+        /Delete 1 selected post/.test(selectBtn.getAttribute('aria-label') || '') &&
+        !!cancelBtn() && !cancelBtn().hidden &&
+        cancelBtn().nextElementSibling === selectBtn,
+      `text="${selectBtn.textContent.trim()}" bg=${getComputedStyle(selectBtn).backgroundColor} ` +
+        `cancel=${cancelBtn() ? cancelBtn().hidden : 'missing'}`);
 
     // Cancel is the way back out, so a selection is never a trap: it leaves
     // selection mode and clears every tick.
-    selectBtn.click();
+    cancelBtn().click();
     await wait(120);
     ok('Cancel clears the selection and leaves selection mode',
       api.isPostSelectMode() === false &&
@@ -1103,8 +1117,7 @@ fill('list-misc', [
       secondBox.checked = true;
       secondBox.dispatchEvent(new Event('click', { bubbles: true }));
     }
-    deleteBtn = document.getElementById('cpp-delete-posts');
-    if (deleteBtn) deleteBtn.click();
+    selectBtn.click();
     const deleteModal = document.querySelector('.cpp-delete-backdrop');
     ok('the Delete button asks for confirmation',
       !!deleteModal && !deleteModal.hidden &&
@@ -1118,7 +1131,7 @@ fill('list-misc', [
         !!secondBox && secondBox.checked,
       deleteModal && `hidden=${deleteModal.hidden} post=${deletePost.isConnected} checked=${secondBox && secondBox.checked}`);
 
-    if (deleteBtn) deleteBtn.click();
+    selectBtn.click();
     await wait(120);
     const modalConfirm = deleteModal && deleteModal.querySelector('.cpp-delete-confirm');
     if (modalConfirm) modalConfirm.click();
@@ -1160,15 +1173,9 @@ fill('list-misc', [
         rangePosts.every((p) => p.classList.contains('cpp-post-selected')),
       rangeBoxes.map((box) =>
         box ? `${box.checked}/${box.disabled}/${box.isConnected}` : 'missing').join(','));
-    ok('the Delete action counts the whole shift-selected range',
-      (() => {
-        const del = document.getElementById('cpp-delete-posts');
-        return !!del && del.textContent.trim() === 'Delete (3)';
-      })(),
-      (() => {
-        const del = document.getElementById('cpp-delete-posts');
-        return del ? `text="${del.textContent.trim()}"` : 'missing';
-      })());
+    ok('the Delete button counts the whole shift-selected range',
+      /Delete 3 selected posts/.test(selectBtn.getAttribute('aria-label') || ''),
+      `label="${selectBtn.getAttribute('aria-label')}"`);
     api.setPostSelectMode(false);
     await wait(150);
 
@@ -1184,7 +1191,7 @@ fill('list-misc', [
     ok('leaving Classwork takes every one of our panel controls with it',
       !document.getElementById('cpp-search') &&
         !document.getElementById('cpp-select-toggle') &&
-        !document.getElementById('cpp-delete-posts') &&
+        !document.getElementById('cpp-select-cancel') &&
         !document.getElementById('cpp-collapse-toggle') &&
         !document.getElementById('cpp-sort-toggle'));
     ok('Google\u2019s own Collapse all is back on screen',

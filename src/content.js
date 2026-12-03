@@ -2725,14 +2725,14 @@
     if (toolbar.style.top !== top) toolbar.style.top = top;
   }
 
-  /** Search box, Select, Collapse all, then Reverse order. */
-  // Select is last: it is the mode toggle, and a mode toggle belongs at the
-  // end of the row. Delete appears just before it, only while posts are ticked.
+  /** Search box, Collapse all, Reverse order, then Cancel and Delete. */
+  // Delete is last: it is the mode toggle, and a mode toggle belongs at the
+  // end of the row. Cancel appears just before it, only while posts are ticked.
   const TOOLBAR_ORDER = [
     'cpp-search',
     'cpp-collapse-toggle',
     'cpp-sort-toggle',
-    'cpp-delete-posts',
+    'cpp-select-cancel',
     'cpp-select-toggle',
   ];
 
@@ -3215,7 +3215,7 @@
     /^(?:delete|delete post|delete assignment|delete question|delete material|delete draft|eliminar|supprimer|löschen|elimina|excluir|verwijderen|削除|삭제|删除|删除帖子|删除作业)$/i;
   const POST_DELETE_TEXT_RE = /delete|eliminar|supprimer|löschen|elimina|excluir|verwijderen|削除|삭제|删除/i;
 
-  /** Selection mode: a checkbox beside every post, and the Select/Delete button. */
+  /** Selection mode: a checkbox beside every post, and the Delete button. */
   let postSelectMode = false;
   let postDeleteBusy = false;
   let postDeleteRunning = false;
@@ -3233,8 +3233,8 @@
     return document.getElementById('cpp-select-toggle');
   }
 
-  function deletePostsButton() {
-    return document.getElementById('cpp-delete-posts');
+  function selectCancelButton() {
+    return document.getElementById('cpp-select-cancel');
   }
 
   function postTitleForSelection(item) {
@@ -3290,36 +3290,40 @@
   }
 
   /**
-   * Select is the mode toggle and never becomes Delete: from Select mode it
-   * reads "Cancel", so clicking it again is the obvious way to clear every
-   * tick and leave. Deleting is a separate action, shown only while something
-   * is ticked.
+   * Delete is both the way in and the action: clicked with no ticks it brings
+   * up the checkboxes, and clicked with a selection it asks to delete them.
+   * Once something is ticked it turns red, and Cancel — the way out that drops
+   * every tick — appears to its left.
    */
   function syncPostSelectButton() {
     const count = postSelected.size;
+    const armed = postSelectMode && count > 0;
 
     const btn = selectToggleButton();
     if (btn) {
-      const text = postSelectMode ? 'Cancel' : 'Select';
       const span = btn.querySelector('.cpp-sort-text');
-      if (span && span.textContent !== text) span.textContent = text;
+      if (span && span.textContent !== 'Delete') span.textContent = 'Delete';
       btn.classList.toggle('cpp-select-on', postSelectMode);
+      btn.classList.toggle('cpp-delete-armed', armed);
       btn.setAttribute('aria-pressed', String(postSelectMode));
-      const label = postSelectMode ? 'Cancel selecting posts' : 'Select posts to delete';
+      const label = armed
+        ? `Delete ${count} selected post${count === 1 ? '' : 's'}`
+        : postSelectMode
+          ? 'Delete posts: stop selecting'
+          : 'Delete posts';
       btn.setAttribute('aria-label', label);
-      btn.title = postSelectMode ? 'Cancel selecting posts; clears the ticks' : label;
+      btn.title = armed
+        ? label
+        : postSelectMode
+          ? 'Stop selecting posts; clears the ticks'
+          : 'Delete posts; tick the posts to remove';
+      btn.disabled = postDeleteBusy;
     }
 
-    const del = deletePostsButton();
-    if (del) {
-      del.hidden = !(postSelectMode && count > 0);
-      const text = `Delete (${count})`;
-      const span = del.querySelector('.cpp-sort-text');
-      if (span && span.textContent !== text) span.textContent = text;
-      const label = `Delete ${count} selected post${count === 1 ? '' : 's'}`;
-      del.setAttribute('aria-label', label);
-      del.title = label;
-      del.disabled = postDeleteBusy;
+    const cancel = selectCancelButton();
+    if (cancel) {
+      cancel.hidden = !armed;
+      cancel.disabled = postDeleteBusy;
     }
   }
 
@@ -3446,28 +3450,37 @@
       // The icon keeps the control legible when narrow windows hide labels.
       btn.innerHTML =
         '<svg class="cpp-sort-icon" viewBox="0 0 24 24" aria-hidden="true">' +
-        '<path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14zM17.99 9l-1.41-1.42-6.59 6.59-2.58-2.57-1.42 1.41 4 3.99z"/>' +
-        '</svg><span class="cpp-sort-text">Select</span>';
+        '<path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/>' +
+        '</svg><span class="cpp-sort-text">Delete</span>';
       btn.addEventListener('click', (event) => {
         event.preventDefault();
         event.stopPropagation();
-        togglePostSelectMode();
+        if (postDeleteBusy) return;
+        // With posts ticked the button is the action; otherwise it brings the
+        // checkboxes up, or puts them away again.
+        if (postSelectMode && postSelected.size > 0) openDeleteModal();
+        else togglePostSelectMode();
       });
     }
 
-    let del = deletePostsButton();
-    if (!del) {
-      del = document.createElement('button');
-      del.id = 'cpp-delete-posts';
-      del.type = 'button';
-      del.className = 'cpp-sort-toggle cpp-delete-posts';
-      del.hidden = true;
-      del.innerHTML = '<span class="cpp-sort-text">Delete</span>';
-      del.addEventListener('click', (event) => {
+    let cancel = selectCancelButton();
+    if (!cancel) {
+      cancel = document.createElement('button');
+      cancel.id = 'cpp-select-cancel';
+      cancel.type = 'button';
+      cancel.className = 'cpp-sort-toggle cpp-select-cancel';
+      cancel.hidden = true;
+      cancel.innerHTML =
+        '<svg class="cpp-sort-icon" viewBox="0 0 24 24" aria-hidden="true">' +
+        '<path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/>' +
+        '</svg><span class="cpp-sort-text">Cancel</span>';
+      cancel.setAttribute('aria-label', 'Cancel selecting posts');
+      cancel.title = 'Cancel selecting posts; clears the ticks';
+      cancel.addEventListener('click', (event) => {
         event.preventDefault();
         event.stopPropagation();
         if (postDeleteBusy) return;
-        openDeleteModal();
+        setPostSelectMode(false);
       });
     }
 
@@ -3475,12 +3488,12 @@
     // belong to the All topics view.
     if (!isAllTopicsSelected()) {
       btn.hidden = true;
-      del.hidden = true;
+      cancel.hidden = true;
       return;
     }
     btn.hidden = false;
     if (btn.parentElement !== toolbar) toolbar.appendChild(btn);
-    if (del.parentElement !== toolbar) toolbar.appendChild(del);
+    if (cancel.parentElement !== toolbar) toolbar.appendChild(cancel);
     orderClassworkToolbar(toolbar);
     syncPostSelectButton();
   }
@@ -3488,8 +3501,8 @@
   function removeSelectToggleButton() {
     const btn = selectToggleButton();
     if (btn) btn.remove();
-    const del = deletePostsButton();
-    if (del) del.remove();
+    const cancel = selectCancelButton();
+    if (cancel) cancel.remove();
     if (postSelectMode) setPostSelectMode(false);
     pruneClassworkToolbar();
   }
@@ -3927,7 +3940,7 @@
     const toolbar = ensureClassworkToolbar();
     if (!toolbar) return;
 
-    // The Select button belongs to this island too, whichever feature switch
+    // The Delete button belongs to this island too, whichever feature switch
     // is off.
     ensureSelectToggleButton();
 

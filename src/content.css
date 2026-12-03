@@ -228,29 +228,40 @@
   flex: none;
 }
 
-/* Select is the mode toggle: neutral, and at the end of the row. The red
- * belongs to the Delete action that appears beside it once posts are ticked. */
+/* Every control in the island is a pill, rounded like the panel itself. The
+ * sort button's look is mirrored from Google's "Collapse all" at runtime and
+ * that copy carries a squarer corner radius, so this one wins by force. */
+.cpp-toolbar > button {
+  border-radius: 999px !important;
+}
+
+/* Delete is the mode toggle: neutral while it waits, and the red destructive
+ * action once a post is ticked. */
 .cpp-select-toggle.cpp-select-on {
   background: rgba(11, 87, 208, 0.08);
 }
 
-.cpp-delete-posts {
-  color: #b3261e;
-  border-color: rgba(179, 38, 30, 0.45);
-}
-
-.cpp-delete-posts:hover {
-  background: rgba(179, 38, 30, 0.08);
+.cpp-select-toggle.cpp-delete-armed {
+  background: #b3261e;
   border-color: #b3261e;
+  color: #ffffff;
 }
 
-.cpp-delete-posts:disabled {
+.cpp-select-toggle.cpp-delete-armed:hover {
+  background: #8c1d18;
+  border-color: #8c1d18;
+  filter: none;
+}
+
+.cpp-select-toggle:disabled,
+.cpp-select-cancel:disabled {
   cursor: default;
   opacity: 0.6;
 }
 
-/* The button's own display rule would otherwise override [hidden]. */
-.cpp-delete-posts[hidden] {
+/* The way out, left of Delete and shown only while there is a tick to drop.
+ * Its own display rule would otherwise override [hidden]. */
+.cpp-select-cancel[hidden] {
   display: none !important;
 }
 
@@ -280,13 +291,13 @@
   }
 
   .cpp-toolbar .cpp-select-toggle,
-  .cpp-toolbar .cpp-delete-posts {
+  .cpp-toolbar .cpp-select-cancel {
     min-width: 0 !important;
     padding: 6px 9px !important;
   }
 }
 
-/* ── Select posts to delete ─────────────────────────────────────────────── */
+/* ── Delete posts in bulk ────────────────────────────────────────────────── */
 
 /* The checkbox sits in a gutter made for it, so the post's own card keeps its
  * place and nothing is drawn outside the scroll window's clipped left edge. */
