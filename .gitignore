@@ -1,7 +1,10 @@
 # Private reference snapshot of a live Classwork "To review" page (student data)
 tests/to-review-snapshot.html
 
-# Upload archives are zipped by hand, never committed
+# Web Store build output (tools/package.sh), never committed
+dist/
+
+# Upload archives are never committed
 *.zip
 
 # Local reference captures of live Classroom pages (contain real names)

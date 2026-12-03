@@ -173,9 +173,16 @@ and any open Classroom tab can then be read from the terminal. Chrome 158 no lon
 
 ## Packaging for the Chrome Web Store
 
-Zip the runtime files by hand when uploading (manifest, popup, background, onboarding, changelog,
-icons, `src/`). Test fixtures, screenshots, developer docs and local Classroom captures are
-left out.
+```sh
+sh tools/package.sh     # -> dist/classroom-plus-plus-<version>.zip
+```
+
+Upload that `.zip` as-is. The script names the runtime files explicitly (manifest, popup,
+background, onboarding, changelog, icons, `src/`), so `manifest.json` sits at the archive root, and
+test fixtures, screenshots, developer docs and local Classroom captures are left out.
+
+Do **not** upload a zip of the project folder itself: the store needs `manifest.json` at the root,
+and a compressed folder puts it one level down, which fails as an invalid package.
 
 Submission copy, permission justifications, data-usage answers and the review checklist live in
 [`store/listing.md`](store/listing.md).
@@ -193,6 +200,7 @@ Submission copy, permission justifications, data-usage answers and the review ch
 | `changelog.html` / `changelog.js` | Changelog |
 | `icons/` | 16/32/48/128 px icons |
 | `tests/` | Fixture suites and the runner |
+| `tools/package.sh` | Builds the Web Store upload zip in `dist/` |
 | `tools/make-icons.py` | Regenerates the icon set |
 | `tools/debug-chrome.sh` | Opens a separate Chrome window with a DevTools endpoint for live inspection |
 | `tools/cdp-eval.mjs` | Runs a read-only expression in a tab of that debug Chrome |

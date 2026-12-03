@@ -4,7 +4,13 @@ Copy-paste material for the Chrome Web Store developer dashboard.
 
 ## Package
 
-Zip the folder by hand for upload. The archive contains exactly the files the extension needs at runtime:
+```sh
+sh tools/package.sh     # -> dist/classroom-plus-plus-<version>.zip
+```
+
+Upload that `.zip` unchanged; `manifest.json` is at the archive root, which the dashboard
+requires (a zip of the project folder puts it one level down and is rejected as an invalid
+package). The archive contains exactly the files the extension needs at runtime:
 `manifest.json`, `background.js`, `popup.html`, `popup.js`, `onboarding.html`,
 `onboarding.js`, `changelog.html`, `changelog.js`, `icons/` and `src/`. Tests, fixtures,
 screenshots, `classroom-feed.html` and the developer docs stay out of the package.
