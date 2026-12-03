@@ -1109,15 +1109,25 @@
     // Check if topic is collapsed by Google's native accordion or hidden
     const topicNode = container.closest('[data-topic-id]');
     const accordionBtn = topicNode ? topicNode.querySelector('button[jsname="ix0Hvc"]') : null;
-    const isTopicCollapsed =
-      (accordionBtn && accordionBtn.getAttribute('aria-expanded') === 'false') ||
-      rect.width === 0 ||
-      rect.height === 0;
+    const collapsedByAccordion =
+      accordionBtn && accordionBtn.getAttribute('aria-expanded') === 'false';
+    const boxless = rect.width === 0 || rect.height === 0;
 
-    if (isTopicCollapsed) {
+    if (collapsedByAccordion || boxless) {
       if (st.ui) st.ui.style.display = 'none';
+      // A view Classroom reveals by style alone (entering a class) can be
+      // caught by the scan before its box is laid out, just once: the poll has
+      // already recorded the new view, so nothing would look at it again and
+      // the topic would stay a plain list. One retry covers the frame it takes
+      // to get a box. A topic that stays hidden -- another class' view parked
+      // in the DOM -- is retried this once and then left alone.
+      if (boxless && !st.boxlessRetried) {
+        st.boxlessRetried = true;
+        scheduleScan(160);
+      }
       return;
     }
+    st.boxlessRetried = false;
     if (st.ui && st.ui.style.display === 'none') {
       st.ui.style.display = '';
     }
@@ -2896,9 +2906,10 @@
     if (!btn) return;
     btn.classList.toggle('cpp-sort-active', isReversed);
     const textSpan = btn.querySelector('.cpp-sort-text');
-    if (textSpan) {
-      textSpan.textContent = isReversed ? 'Reverse order: ON' : 'Reverse order';
-    }
+    const label = isReversed ? 'Reverse order: ON' : 'Reverse order';
+    // Only when it actually changes: rewriting the label every pass replaced
+    // its text node, and that churn looked like page activity.
+    if (textSpan && textSpan.textContent !== label) textSpan.textContent = label;
     // The label is dropped in a tight header row; the tooltip keeps the name.
     btn.title = isReversed ? 'Reverse order: ON' : 'Reverse order';
     if (sortButtonStyleSource && sortButtonStyleSource.isConnected) {
@@ -6287,6 +6298,15 @@
 
     for (const record of records) {
       if (record.type !== 'childList') continue;
+      // A change inside our own chrome is never a Classroom change. Tests on
+      // the added/removed nodes alone miss text we replace: a `textContent`
+      // write detaches the old text node, and by the time this callback runs it
+      // has no parent left to look at, so our own label rewrite read as a real
+      // page mutation. That put the page in a loop — every scan rewrote the
+      // label, the label queued another scan, several times a second, for as
+      // long as Classwork stayed open. The record's target still says where it
+      // happened, so our subtree is judged by that first.
+      if (isOurNode(record.target)) continue;
       const addedNodes = Array.from(record.addedNodes);
       const allNodes = addedNodes.concat(Array.from(record.removedNodes));
       if (!allNodes.length) continue;
