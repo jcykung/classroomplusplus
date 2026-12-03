@@ -489,6 +489,15 @@ new MutationObserver(() => {
     ok('sort toggle default text',
       !!sortBtn && sortBtn.textContent.includes('Reverse order'));
 
+    // Google's header menus — the app launcher (waffle) and the profile menu —
+    // open in Classroom's overlay layer: Google's bar menus at 981 and its
+    // Material/CDK overlays at 1000. A menu that lands on the island must paint
+    // over it, so the island sits above the page but under that layer.
+    const islandZ = toolbarEl ? Number(getComputedStyle(toolbarEl).zIndex) : NaN;
+    ok('the floating panel stays under Classroom\u2019s menu overlay',
+      islandZ > 100 && islandZ < 981,
+      `island z-index=${islandZ}`);
+
     // A dialog over the page takes the island off it. Classroom draws its
     // Create / Reuse post dialogs over everything, and the island is fixed to
     // the window, so without this it floats over the dialog and stays clickable
