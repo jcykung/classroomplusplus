@@ -5,10 +5,10 @@
 #   sh tools/debug-chrome.sh
 #
 # It uses its own profile in .chrome-debug-profile/, so your everyday Chrome
-# window and its tabs are left alone. The first time, load this folder as an
-# unpacked extension in the window that opens (chrome://extensions ->
-# Developer mode -> Load unpacked) and sign in to Classroom. That profile keeps
-# both, so later runs only need the window.
+# window and its tabs are left alone. Chrome 137+ ignores --load-extension in
+# branded builds, so load this folder once with "Load unpacked" on
+# chrome://extensions (Developer mode on). That profile keeps both the
+# extension and the sign-in, so later runs only need the window.
 #
 # The endpoint is http://127.0.0.1:9222. Read expressions from any open tab:
 #
@@ -27,8 +27,8 @@ mkdir -p "$PROFILE"
 
 echo "Debug profile: $PROFILE"
 echo "DevTools endpoint: http://127.0.0.1:$PORT"
-echo "First run: chrome://extensions -> Developer mode -> Load unpacked -> $PWD"
-echo "Then sign in to Classroom and reproduce the problem. Leave this window open."
+echo "Load unpacked from: $PWD"
+echo "Sign in to Classroom and reproduce the problem. Leave this window open."
 
 exec "$CHROME" \
   --remote-debugging-port="$PORT" \

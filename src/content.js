@@ -58,6 +58,10 @@
     searchHidden: 'cpp-search-hidden',
     searchFiltering: 'cpp-search-filtering',
     searchEmpty: 'cpp-search-empty',
+    searchActive: 'cpp-post-search-active',
+    create: 'cpp-create',
+    archivedIsland: 'cpp-archived-island',
+    archivedHidden: 'cpp-archived-hidden',
     selectMode: 'cpp-select-mode',
     selectHost: 'cpp-select-host',
     selectWrap: 'cpp-post-check-wrap',
@@ -122,6 +126,13 @@
   const EXPAND_ICON_SVG = `
     <svg class="cpp-sort-icon" viewBox="0 0 24 24" aria-hidden="true">
       <path d="M12 5.83 15.17 9l1.41-1.41L12 3 7.41 7.59 8.83 9 12 5.83zm0 12.34L8.83 15l-1.41 1.41L12 21l4.59-4.59L15.17 15 12 18.17z"/>
+    </svg>
+  `.trim();
+
+  /** Material's add glyph: the Classwork island's Create button. */
+  const CREATE_ICON_SVG = `
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/>
     </svg>
   `.trim();
 
@@ -930,6 +941,9 @@
       button.type = 'button';
       button.className = CLASS.toggle;
       button.addEventListener('click', () => {
+        // A drag that ends over the toggle must not expand the topic: the
+        // click belongs to the drag, not to a request to see every post.
+        if (isDragging || Date.now() - dragEndedAt < 400) return;
         const state = stateByContainer.get(container);
         if (!state) return;
         const wasExpanded = state.expanded;
@@ -960,7 +974,11 @@
       st.button = button;
     }
 
-    const anchor = getControlsAnchor(container);
+    // Classroom can replace the wrapper around the list at drag start,
+    // detaching the usual anchor along with our bar. The list itself
+    // survives, so fall back to it rather than inserting into a dead tree.
+    let anchor = getControlsAnchor(container);
+    if (!anchor.isConnected) anchor = container;
     if (!ui.isConnected || ui.previousElementSibling !== anchor) {
       anchor.insertAdjacentElement('afterend', ui);
     }
@@ -1112,9 +1130,15 @@
     const collapsedByAccordion =
       accordionBtn && accordionBtn.getAttribute('aria-expanded') === 'false';
     const boxless = rect.width === 0 || rect.height === 0;
+    // A press on a post is the start of a drag even before the pointer has
+    // moved the 5px that sets isDragging. Classroom momentarily boxes the
+    // topic out while it lifts the post, and hiding our 56px "View all" bar
+    // then shifts every topic under the cursor. Leave the bar alone until the
+    // press is over; the next scan decides the real state.
+    const dragInProgress = isDragging || !!potentialDrag;
 
     if (collapsedByAccordion || boxless) {
-      if (st.ui) st.ui.style.display = 'none';
+      if (st.ui && !dragInProgress) st.ui.style.display = 'none';
       // A view Classroom reveals by style alone (entering a class) can be
       // caught by the scan before its box is laid out, just once: the poll has
       // already recorded the new view, so nothing would look at it again and
@@ -1128,7 +1152,7 @@
       return;
     }
     st.boxlessRetried = false;
-    if (st.ui && st.ui.style.display === 'none') {
+    if (!dragInProgress && st.ui && st.ui.style.display === 'none') {
       st.ui.style.display = '';
     }
 
@@ -1185,9 +1209,6 @@
 
     // Apply sort order (normal or reversed)
     applySortOrderToContainer(container, items, isReversed);
-
-    // Setup drag auto-scroll
-    setupDragAndDrop(container);
 
     ensureControls(container, st);
     syncMoveControls(container);
@@ -1274,6 +1295,10 @@
 
     const remeasure = () => syncWindowHeight(container);
     const kick = (event) => {
+      // Some Classroom builds finish a drag with a click on the post. Opening
+      // the post then would scroll the page and grow the topic under the drag
+      // shadow, so a click that belongs to a drag is ignored.
+      if (isDragging || Date.now() - dragEndedAt < 400) return;
       remeasure();
       setTimeout(remeasure, 80);
       setTimeout(remeasure, 250);
@@ -1538,128 +1563,74 @@
   // --- Drag & Drop Enhancements ---
 
   let isDragging = false;
+  /** When the last post drag ended, so its trailing click is not a real one. */
+  let dragEndedAt = 0;
   let potentialDrag = null;
-  let activeDragScrollSpeed = 0;
-  let activeDragScrollTimer = null;
-  let activeScrollWindow = null;
-  let windowScrollSpeed = 0;
-
-  function startCombinedAutoScroll() {
-    if (!activeDragScrollTimer) {
-      const step = () => {
-        if (isDragging && (activeDragScrollSpeed !== 0 || windowScrollSpeed !== 0)) {
-          if (activeScrollWindow && activeDragScrollSpeed !== 0) {
-            activeScrollWindow.scrollTop += activeDragScrollSpeed;
-          }
-          if (windowScrollSpeed !== 0) {
-            window.scrollBy(0, windowScrollSpeed);
-          }
-          activeDragScrollTimer = requestAnimationFrame(step);
-        } else {
-          stopDragAutoScroll();
-        }
-      };
-      activeDragScrollTimer = requestAnimationFrame(step);
-    }
-  }
-
-  function stopDragAutoScroll() {
-    if (activeDragScrollTimer) {
-      cancelAnimationFrame(activeDragScrollTimer);
-      activeDragScrollTimer = null;
-    }
-    activeScrollWindow = null;
-    activeDragScrollSpeed = 0;
-    windowScrollSpeed = 0;
-  }
-
-  function handleDragAutoScroll(x, y) {
-    // 1. Viewport top / bottom page-level scrolling (so user can drag across topics)
-    const vpHeight = window.innerHeight;
-    const vpTopZone = 60;
-    const vpBottomZone = vpHeight - 60;
-
-    let pageSpeed = 0;
-    if (y < vpTopZone && y >= 0) {
-      pageSpeed = -Math.round(Math.max(5, (vpTopZone - y) / 3));
-    } else if (y > vpBottomZone && y <= vpHeight) {
-      pageSpeed = Math.round(Math.max(5, (y - vpBottomZone) / 3));
-    }
-
-    // 2. Check if cursor is over any topic scroll window
-    let hoveredWindow = null;
-    const scrollWindows = document.querySelectorAll(`.${CLASS.window}`);
-    for (const win of scrollWindows) {
-      const rect = win.getBoundingClientRect();
-      if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
-        hoveredWindow = win;
-        break;
-      }
-    }
-
-    let topicSpeed = 0;
-    if (hoveredWindow) {
-      const r = hoveredWindow.getBoundingClientRect();
-      const topZone = r.top + 50;
-      const bottomZone = r.bottom - 50;
-
-      if (y < topZone) {
-        const intensity = Math.max(0.2, (topZone - y) / 50);
-        topicSpeed = -Math.round(intensity * 18);
-      } else if (y > bottomZone) {
-        const intensity = Math.max(0.2, (y - bottomZone) / 50);
-        topicSpeed = Math.round(intensity * 18);
-      }
-    }
-
-    if (pageSpeed !== 0 || topicSpeed !== 0) {
-      activeDragScrollSpeed = topicSpeed;
-      activeScrollWindow = hoveredWindow;
-      windowScrollSpeed = pageSpeed;
-      startCombinedAutoScroll();
-    } else {
-      stopDragAutoScroll();
-    }
-  }
+  let dragControlsWatch = null;
 
   /**
-   * A drag should be able to reach any post in the topic, not just the five in
-   * the collapsed window, so starting one opens the topic to "View all".
-   *
-   * Expanding lays the list out from the topic's top, which would otherwise
-   * yank the grabbed post out from under the cursor. The page is re-anchored
-   * so the exact point of the post the user grabbed stays under the cursor.
+   * Classroom rebuilds the wrapper around a topic as it lifts a post, which
+   * drops our "View all" bar out of the page. The bar's 56px then disappears
+   * and every topic below jumps up under the drag shadow. Re-insert it as soon
+   * as the removal happens; putting the bar back does not touch the scroll
+   * window or the page scroll.
    */
-  function expandTopicForDrag(item, clientY) {
-    const container = item.closest(`.${CLASS.window}`);
-    if (!container) return;
+  function restoreDragControls() {
+    if (!isDragging && !potentialDrag) {
+      stopDragControlsWatch();
+      return;
+    }
+    for (const container of activeContainers) {
+      const st = stateByContainer.get(container);
+      if (!st || !st.ui || st.ui.isConnected || !container.isConnected) continue;
+      ensureControls(container, st);
+    }
+  }
+
+  function startDragControlsWatch() {
+    if (dragControlsWatch) return;
+    dragControlsWatch = new MutationObserver(restoreDragControls);
+    dragControlsWatch.observe(document.body, { childList: true, subtree: true });
+    restoreDragControls();
+  }
+
+  function stopDragControlsWatch() {
+    if (!dragControlsWatch) return;
+    dragControlsWatch.disconnect();
+    dragControlsWatch = null;
+  }
+
+  // Dragging past the visible posts opens the topic's "View all" view. A
+  // collapsed window hides the rest of the topic, which also leaves Google's
+  // native drop line stuck at the window edge; showing every post puts them all
+  // in the drag's own layout so the line can move through them.
+  const DRAG_EXPAND_EDGE = 40;
+  let dragExpanded = false;
+
+  function resetDragExpansion() {
+    dragExpanded = false;
+  }
+
+  function maybeExpandTopicForDrag(x, y) {
+    if (!isDragging || dragExpanded) return;
+    const container = potentialDrag && potentialDrag.container;
+    if (!container || !container.isConnected) return;
+    if (!container.classList.contains(CLASS.window) || container.classList.contains(CLASS.expanded)) {
+      return;
+    }
+    const rect = container.getBoundingClientRect();
+    if (rect.height <= 0) return;
+    const edge = Math.min(DRAG_EXPAND_EDGE, rect.height / 3);
+    const sideMargin = 24;
+    if (x < rect.left - sideMargin || x > rect.right + sideMargin) return;
+    const nearTop = y >= rect.top - 12 && y < rect.top + edge;
+    const nearBottom = y > rect.bottom - edge && y <= rect.bottom + 12;
+    if (!nearTop && !nearBottom) return;
     const st = stateByContainer.get(container);
     if (!st || st.expanded) return;
-
-    // Where the cursor sits inside the post, measured before the layout moves.
-    const grabOffsetY = clientY - item.getBoundingClientRect().top;
-
+    dragExpanded = true;
     setExpanded(container, st, true);
-
-    // Re-anchor a few times: the height change lands synchronously, but
-    // Classroom's own layout can settle a frame or two later.
-    let expectedY = null;
-    const adjust = () => {
-      if (!item.isConnected || !container.classList.contains(CLASS.expanded)) return;
-      // Our own last scroll position. If the page moved by anything else (the
-      // user scrolled), stop fighting them.
-      if (expectedY !== null && Math.abs(window.scrollY - expectedY) > 2) return;
-      const delta = item.getBoundingClientRect().top + grabOffsetY - clientY;
-      if (Math.abs(delta) >= 1) {
-        window.scrollTo({ top: window.scrollY + delta, behavior: 'instant' });
-      }
-      expectedY = window.scrollY;
-    };
-
-    adjust();
-    requestAnimationFrame(adjust);
-    setTimeout(adjust, 80);
-    setTimeout(adjust, 240);
+    log('Post drag opened View all');
   }
 
   function setupGlobalDragHandlers() {
@@ -1679,11 +1650,13 @@
 
         const item = target.closest('li[data-stream-item-id], [data-stream-item-id], li.tfGBod, [role="listitem"]');
         if (item) {
+          resetDragExpansion();
           potentialDrag = {
             startX: e.clientX,
             startY: e.clientY,
-            item,
+            container: item.closest('.cpp-scroll-window'),
           };
+          startDragControlsWatch();
         }
       },
       true
@@ -1700,15 +1673,16 @@
           if (Math.hypot(dx, dy) > 5) {
             isDragging = true;
             document.body.classList.add('cpp-dragging-active');
+            startDragControlsWatch();
             log('Post drag started');
-            // Open the topic to every post as soon as the drag really starts.
-            expandTopicForDrag(potentialDrag.item, e.clientY);
+            // Leave the page layout alone until the pointer reaches the
+            // window edge. Classroom places its drag shadow in page
+            // coordinates, so expanding early would move the post but not the
+            // shadow; at the edge, opening View all is what lets the native
+            // drop line travel through the rest of the topic.
           }
         }
-
-        if (isDragging) {
-          handleDragAutoScroll(e.clientX, e.clientY);
-        }
+        if (isDragging) maybeExpandTopicForDrag(e.clientX, e.clientY);
       },
       true
     );
@@ -1716,60 +1690,28 @@
     const finishDrag = () => {
       if (!potentialDrag && !isDragging) return;
       potentialDrag = null;
+      resetDragExpansion();
 
       if (isDragging) {
         log('Post drag ended');
-        stopDragAutoScroll();
+        dragEndedAt = Date.now();
 
         // Let Google Classroom's drop handler and DOM mutation settle before re-scanning
         setTimeout(() => {
           isDragging = false;
           document.body.classList.remove('cpp-dragging-active');
+          stopDragControlsWatch();
+          flushPendingPostSearch();
           scheduleScan(80);
         }, 300);
+      } else {
+        stopDragControlsWatch();
       }
     };
 
     document.addEventListener('mouseup', finishDrag, true);
     document.addEventListener('pointerup', finishDrag, true);
     document.addEventListener('dragend', finishDrag, true);
-  }
-
-  function setupDragAndDrop(container) {
-    if (container._cppDragAttached) return;
-    container._cppDragAttached = true;
-
-    // Standard HTML5 drag support (fallback/fixtures)
-    container.addEventListener('dragover', (e) => {
-      const rect = container.getBoundingClientRect();
-      const y = e.clientY;
-      const topZone = rect.top + 55;
-      const bottomZone = rect.bottom - 55;
-
-      if (y < topZone) {
-        const intensity = Math.max(0.2, (topZone - y) / 55);
-        activeDragScrollSpeed = -Math.round(intensity * 18);
-        activeScrollWindow = container;
-        startCombinedAutoScroll();
-      } else if (y > bottomZone) {
-        const intensity = Math.max(0.2, (y - bottomZone) / 55);
-        activeDragScrollSpeed = Math.round(intensity * 18);
-        activeScrollWindow = container;
-        startCombinedAutoScroll();
-      } else {
-        stopDragAutoScroll();
-      }
-    });
-
-    container.addEventListener('dragleave', (e) => {
-      if (!container.contains(e.relatedTarget)) {
-        stopDragAutoScroll();
-      }
-    });
-
-    container.addEventListener('drop', () => {
-      stopDragAutoScroll();
-    });
   }
 
   // --- Per-post move controls (up / topic / down) ---
@@ -1974,7 +1916,18 @@
     item.addEventListener('pointerenter', (e) => {
       // A drag whose mouseup never arrived (the button was released outside the
       // page) would otherwise keep every overlay suppressed for good.
-      if (!e.buttons) document.body.classList.remove('cpp-dragging-active');
+      if (!e.buttons) {
+        potentialDrag = null;
+        document.body.classList.remove('cpp-dragging-active');
+        resetDragExpansion();
+        if (isDragging) {
+          isDragging = false;
+          dragEndedAt = Date.now();
+          flushPendingPostSearch();
+          scheduleScan(80);
+        }
+        stopDragControlsWatch();
+      }
       pointerPos = { x: e.clientX, y: e.clientY };
       activateMoveControls(item, controls);
     });
@@ -2735,10 +2688,275 @@
     if (toolbar.style.top !== top) toolbar.style.top = top;
   }
 
+  /**
+   * Google's own Create control: the blue + button at the top of Classwork.
+   * Its label is the only stable handle -- Classwork has used several
+   * generated class names for it over the years.
+   */
+  const CREATE_LABEL_RE =
+    /^(?:\+\s*)?(?:create|créer|crear|erstellen|criar|crear|criare|作成|만들기|创建|新增)\b/i;
+
+  /**
+   * A button's visible text, without the icon ligatures Material puts in the
+   * DOM. Classroom's Create button reads "addCreate" as textContent because
+   * its icon is an <i aria-hidden="true">add</i>; the label is just "Create".
+   */
+  function visibleButtonText(el) {
+    let text = '';
+    for (const node of el.childNodes) {
+      if (node.nodeType === 3) {
+        text += node.nodeValue;
+      } else if (node.nodeType === 1 && node.getAttribute('aria-hidden') !== 'true') {
+        text += visibleButtonText(node);
+      }
+    }
+    return text;
+  }
+
+  function googleCreateButton() {
+    const matches = [];
+    for (const btn of document.querySelectorAll('button, [role="button"]')) {
+      if (btn.closest(`.${CLASS.ui}`)) continue;
+      if (btn.closest('[role="dialog"], [aria-modal="true"]')) continue;
+      if (btn.getAttribute('aria-hidden') === 'true') continue;
+      if (btn.querySelector('button')) continue;
+      if (!btn.getClientRects().length) continue;
+      const label = (btn.getAttribute('aria-label') || visibleButtonText(btn) || '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (CREATE_LABEL_RE.test(label)) matches.push(btn);
+    }
+    // A wrapper that only holds the control carries the same label; the
+    // innermost match is the one Classroom wired the click to.
+    return (
+      matches.find((btn) => !matches.some((other) => other !== btn && btn.contains(other))) ||
+      null
+    );
+  }
+
+  /** Copy the blue of Google's Create button, so the two match on any theme. */
+  function styleCreateButtonLike(btn, source) {
+    if (!btn) return;
+    try {
+      if (!source) return;
+      const cs = getComputedStyle(source);
+      if (cs.backgroundColor && !isTransparentColor(cs.backgroundColor)) {
+        btn.style.backgroundColor = cs.backgroundColor;
+      }
+      const labelEl =
+        source.querySelector('[jsname="V67aGc"]') || source.querySelector('span, div') || source;
+      const fg = getComputedStyle(labelEl).color;
+      if (fg && !isTransparentColor(fg)) btn.style.color = fg;
+    } catch (_) {
+      // The CSS fallback already is Classroom blue.
+    }
+  }
+
+  /** Whether the Create menu was open when the + was pressed. */
+  let createMenuOpenAtPointerDown = false;
+
+  /**
+   * Classroom's Create menu, if it is open. The menu can be above the viewport
+   * when Google's Create button is scrolled away, so the button's expanded
+   * state is what decides whether an off-screen menu is open or just parked.
+   */
+  function createMenuElement() {
+    const source = googleCreateButton();
+    const expanded = !!source && source.getAttribute('aria-expanded') === 'true';
+    let offscreen = null;
+    for (const menu of document.querySelectorAll('[role="menu"]')) {
+      if (menu.closest(`.${CLASS.ui}`)) continue;
+      // Classroom's navigation drawer is a menu too; the Create options are a
+      // small popup, not a full-height list of pages.
+      if (menu.closest('nav, [role="navigation"], aside')) continue;
+      if (menu.getAttribute('aria-hidden') === 'true') continue;
+      if (!menu.getClientRects().length) continue;
+      const rect = menu.getBoundingClientRect();
+      if (rect.width < 1 || rect.height < 1) continue;
+      if (rect.height > window.innerHeight * 0.7) continue;
+      const onScreen =
+        rect.bottom > 0 &&
+        rect.top < window.innerHeight &&
+        rect.right > 0 &&
+        rect.left < window.innerWidth;
+      if (onScreen) return menu;
+      if (expanded && !offscreen) offscreen = menu;
+    }
+    return offscreen;
+  }
+
+  /** True while Classroom's Create menu is open, even if it is off screen. */
+  function createMenuOpen() {
+    const source = googleCreateButton();
+    if (source && source.hasAttribute('aria-expanded')) {
+      return source.getAttribute('aria-expanded') === 'true';
+    }
+    return !!createMenuElement();
+  }
+
+  /**
+   * Classroom opens the Create menu against its own button at the top of the
+   * page. The island's + is where the user actually clicked, so the menu is
+   * moved under it once it has been laid out.
+   */
+  function placeCreateMenuUnder(button) {
+    const menu = createMenuElement();
+    if (!menu || !button) return false;
+    const b = button.getBoundingClientRect();
+    const m = menu.getBoundingClientRect();
+    if (!b.width || !m.width) return false;
+
+    // Classroom's menu lives inside a fixed, transformed popup surface. A
+    // transformed ancestor becomes the containing block for fixed children, so
+    // moving the menu itself lands it at the wrong place. Move the surface and
+    // let the menu sit in it normally.
+    let surface = menu.parentElement;
+    while (surface && surface !== document.body) {
+      const style = getComputedStyle(surface);
+      if (style.position === 'fixed' || style.position === 'absolute') {
+        const r = surface.getBoundingClientRect();
+        // Skip a full-screen overlay container; the popup surface is the box
+        // that actually holds this menu.
+        if (r.width < window.innerWidth - 4 || r.height < window.innerHeight - 4) break;
+      }
+      surface = surface.parentElement;
+    }
+    if (!surface || surface === document.body) surface = menu;
+
+    // Classroom keeps writing its own inline position as the menu opens, so
+    // these have to win over it rather than race it.
+    menu.style.setProperty('position', 'static', 'important');
+    menu.style.setProperty('inset', 'auto', 'important');
+    menu.style.setProperty('left', 'auto', 'important');
+    menu.style.setProperty('top', 'auto', 'important');
+    menu.style.setProperty('margin', '0', 'important');
+
+    const left = Math.max(8, Math.min(b.left, window.innerWidth - m.width - 8));
+    const top = Math.max(8, Math.min(b.bottom + 6, window.innerHeight - m.height - 8));
+    surface.style.setProperty('position', 'fixed', 'important');
+    surface.style.setProperty('left', `${Math.round(left)}px`, 'important');
+    surface.style.setProperty('top', `${Math.round(top)}px`, 'important');
+    surface.style.setProperty('right', 'auto', 'important');
+    surface.style.setProperty('bottom', 'auto', 'important');
+    surface.style.setProperty('margin', '0', 'important');
+    surface.style.setProperty('transform', 'none', 'important');
+    return true;
+  }
+
+  /**
+   * Open Google's Create options from the island.
+   *
+   * Classroom only renders its Create control near the top of the page, so when
+   * it is missing the page is taken to the top and the control is clicked as
+   * soon as it appears. The menu is then placed under the island's + rather
+   * than under Google's button, which is where the user clicked.
+   */
+  /**
+   * Close Classroom's Create menu the way a click on the page does. Clicking
+   * Google's own Create button instead races its outside-click handler: the
+   * handler closes the menu and the button immediately reopens it.
+   */
+  function closeCreateMenu() {
+    try {
+      document.body.click();
+    } catch (_) {
+      // Last resort: Google's button is still better than leaving it open.
+      const source = googleCreateButton();
+      if (source) triggerClick(source);
+    }
+  }
+
+  function openCreateOptions() {
+    const button = document.getElementById('cpp-create');
+    // The + is a toggle, like Google's own Create button.
+    if (createMenuOpen()) {
+      closeCreateMenu();
+      return;
+    }
+    let tries = 0;
+    const attempt = () => {
+      const source = googleCreateButton();
+      if (!source) {
+        if (tries === 0) window.scrollTo({ top: 0, behavior: 'instant' });
+        if (tries++ < 20) setTimeout(attempt, 100);
+        return;
+      }
+      triggerClick(source);
+      // Classroom positions the menu against its own button; move it under the
+      // + the user clicked once it has been laid out. The menu can take a few
+      // frames to appear, and Classroom repositions its surface as it opens, so
+      // keep re-applying the position briefly instead of stopping at the first
+      // success.
+      let tries = 0;
+      const place = () => {
+        placeCreateMenuUnder(button);
+        tries++;
+        if (tries < 20) setTimeout(place, 80);
+      };
+      place();
+    };
+    attempt();
+  }
+
+  function removeCreateButton() {
+    const btn = document.getElementById('cpp-create');
+    if (btn) btn.remove();
+    pruneClassworkToolbar();
+  }
+
+  /** The circular blue + at the far left of the island. */
+  function ensureCreateButton() {
+    const toolbar = classworkToolbar();
+    if (!toolbar || toolbar.hidden) {
+      const stale = document.getElementById('cpp-create');
+      if (stale) stale.hidden = true;
+      return;
+    }
+
+    let btn = document.getElementById('cpp-create');
+    if (!btn) {
+      btn = document.createElement('button');
+      btn.type = 'button';
+      btn.id = 'cpp-create';
+      btn.className = CLASS.create;
+      btn.setAttribute('aria-label', 'Create');
+      btn.title = 'Create';
+      btn.innerHTML = CREATE_ICON_SVG;
+      // Notice the menu before Classroom's outside-click handler closes it, so
+      // a second press on the + does not immediately reopen the options.
+      document.addEventListener(
+        'pointerdown',
+        (event) => {
+          const target = event.target;
+          if (!target || !target.closest || !target.closest('#cpp-create')) return;
+          createMenuOpenAtPointerDown = createMenuOpen();
+        },
+        true
+      );
+      btn.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (createMenuOpenAtPointerDown) {
+          createMenuOpenAtPointerDown = false;
+          // Still open: close it. Already closed by the outside click: leave it.
+          if (createMenuOpen()) closeCreateMenu();
+          return;
+        }
+        openCreateOptions();
+      });
+    }
+    btn.hidden = false;
+    if (btn.parentElement !== toolbar) toolbar.appendChild(btn);
+    styleCreateButtonLike(btn, googleCreateButton());
+  }
+
   /** Search box, Collapse all, Reverse order, then Cancel and Delete. */
-  // Delete is last: it is the mode toggle, and a mode toggle belongs at the
-  // end of the row. Cancel appears just before it, only while posts are ticked.
+  // Create is first: a + at the far left is the quickest way back to the
+  // Create options. Delete is last: it is the mode toggle, and a mode toggle
+  // belongs at the end of the row. Cancel appears just before it, only while
+  // posts are ticked.
   const TOOLBAR_ORDER = [
+    'cpp-create',
     'cpp-search',
     'cpp-collapse-toggle',
     'cpp-sort-toggle',
@@ -2775,6 +2993,7 @@
    * settings buttons needed — and those buttons disappeared with it.
    */
   function removeClassworkToolbar() {
+    removeCreateButton();
     removeSortToggleButton();
     removePostSearchBar();
     removeCollapseToggleButton();
@@ -3758,6 +3977,8 @@
   let postSearchRaw = '';
   let postSearchQuery = '';
   let postSearchMatches = 0;
+  /** A search that arrived mid-drag; applied once the post is dropped. */
+  let pendingPostSearch = false;
 
   let reuseDialogEl = null;
   let reuseBarEl = null;
@@ -3871,12 +4092,49 @@
     return section;
   }
 
+  /** Google-collapsed topics opened for the current query, to put back after. */
+  const searchExpandedTopics = new Set();
+
+  /** Google's own topic accordion button, when the topic is collapsed. */
+  function collapsedTopicButton(container) {
+    const section = searchSectionFor(container);
+    if (!section) return null;
+    const btn = section.querySelector(
+      'button[jsname="ix0Hvc"], [role="button"][jsname="ix0Hvc"]'
+    );
+    if (!btn || !btn.isConnected) return null;
+    return btn.getAttribute('aria-expanded') === 'false' ? btn : null;
+  }
+
+  /**
+   * Put every topic the search opened back the way Classroom had it. Only the
+   * accordions this search clicked are touched; a topic the user expanded
+   * themselves stays expanded.
+   */
+  function restoreSearchExpandedTopics() {
+    const buttons = Array.from(searchExpandedTopics);
+    searchExpandedTopics.clear();
+    for (const btn of buttons) {
+      if (!btn.isConnected) continue;
+      if (btn.getAttribute('aria-expanded') !== 'true') continue;
+      triggerClick(btn);
+    }
+  }
+
   /**
    * Hide every post that does not contain the query, and every topic left with
    * no matches. A topic with matches shows all of them at once, rather than
-   * five at a time, so a hit can never be parked behind the scroll window.
+   * five at a time, so a hit can never be parked behind the scroll window. A
+   * topic Classroom has collapsed is opened for the search and collapsed again
+   * when the query is cleared.
    */
   function applyPostSearch(groups) {
+    // Applying a filter hides every topic's "View all" bar, which is exactly
+    // the layout the drag shadow is measuring against. Wait for the drop.
+    if (isDragging) {
+      pendingPostSearch = true;
+      return;
+    }
     for (const el of Array.from(document.querySelectorAll(`.${CLASS.searchFiltering}`))) {
       el.classList.remove(CLASS.searchFiltering);
     }
@@ -3892,8 +4150,10 @@
 
     let matches = 0;
     const query = postSearchQuery;
+    if (!query) restoreSearchExpandedTopics();
     if (query) {
       const groupMap = groups || collectGroups(getMainElement());
+      const collapsedToOpen = [];
       for (const [container, items] of groupMap) {
         let found = 0;
         for (const item of items) {
@@ -3901,15 +4161,40 @@
           else item.classList.add(CLASS.searchHidden);
         }
         matches += found;
-        if (found) container.classList.add(CLASS.searchFiltering);
+        if (found) {
+          container.classList.add(CLASS.searchFiltering);
+          const accordion = collapsedTopicButton(container);
+          if (accordion) collapsedToOpen.push(accordion);
+        }
         const section = searchSectionFor(container);
         if (section) section.classList.toggle(CLASS.searchEmpty, found === 0);
       }
+      // Open the collapsed topics after every post has been filtered, so a
+      // click that makes Classroom re-render cannot undo the classes above.
+      for (const accordion of collapsedToOpen) {
+        if (!accordion.isConnected) continue;
+        if (accordion.getAttribute('aria-expanded') !== 'false') continue;
+        searchExpandedTopics.add(accordion);
+        triggerClick(accordion);
+      }
+    }
+
+    // While a query runs, the per-topic "View all" toggle has no job: the
+    // whole topic is already showing every match.
+    if (document.body) {
+      document.body.classList.toggle(CLASS.searchActive, !!query);
     }
 
     postSearchMatches = matches;
     updateSearchBarChrome(postSearchBar(), matches, !!query);
     return matches;
+  }
+
+  /** Apply a search that was held back while a post was being dragged. */
+  function flushPendingPostSearch() {
+    if (!pendingPostSearch) return;
+    pendingPostSearch = false;
+    applyPostSearch();
   }
 
   function setPostSearch(value) {
@@ -3951,8 +4236,9 @@
     const toolbar = ensureClassworkToolbar();
     if (!toolbar) return;
 
-    // The Delete button belongs to this island too, whichever feature switch
-    // is off.
+    // The Create button and the Delete button belong to this island too,
+    // whichever feature switch is off.
+    ensureCreateButton();
     ensureSelectToggleButton();
 
     let bar = postSearchBar();
@@ -3978,6 +4264,209 @@
     // pass, so put the island back under it.
     positionClassworkToolbar(toolbar);
     updateSearchBarChrome(bar, postSearchMatches, !!postSearchQuery);
+  }
+
+  // ── Archived classes search ──────────────────────────────────────────────
+
+  /**
+   * Classroom's archived-classes page lists every class the teacher has put
+   * away. That list can be long, and the page has no filter of its own, so a
+   * small floating island at the top middle of the page narrows it by class
+   * title. It works like the Classwork box: X or Esc leaves the search and
+   * puts every class back.
+   */
+  const ARCHIVED_PATH_RE = /\/h\/archived\/?$/i;
+  /** A class's home link; archived cards link to it and nothing else does. */
+  // Classroom class ids are base64-like, not only digits.
+  const ARCHIVED_CLASS_LINK_RE = /^\/(?:u\/\d+\/)?c\/[A-Za-z0-9_-]+\/?$/;
+  const ARCHIVED_HEADING_RE = /archived (?:classes|courses)/i;
+
+  let archivedSearchRaw = '';
+  let archivedMatches = 0;
+  let archivedIslandEl = null;
+
+  /**
+   * How far Classroom's fixed top bar reaches down the window.
+   *
+   * The bar's markup is not stable, so walk down the middle of the page and
+   * see how far the pinned overlay reaches. The island itself is skipped: it
+   * is fixed too, and once it has been placed it would otherwise hide the bar
+   * it is meant to sit below.
+   */
+  function archivedTopInset() {
+    let inset = 0;
+    const x = Math.round(window.innerWidth / 2);
+    const limit = Math.min(window.innerHeight / 2, 240);
+    for (let y = 1; y < limit; y += 4) {
+      const stack = document.elementsFromPoint(x, y);
+      const el = stack.find((node) => !node.closest(`.${CLASS.ui}`));
+      if (!el) break;
+      let pinned = null;
+      for (let node = el; node && node !== document.documentElement; node = node.parentElement) {
+        const style = getComputedStyle(node);
+        if (style.position !== 'fixed' && style.position !== 'sticky') continue;
+        const rect = node.getBoundingClientRect();
+        if (rect.height > 0 && rect.bottom > 0 && rect.top <= 1) {
+          pinned = node;
+          break;
+        }
+      }
+      if (!pinned) break;
+      inset = Math.max(inset, pinned.getBoundingClientRect().bottom, y);
+    }
+    return Math.round(inset);
+  }
+
+  function isArchivedClassesView() {
+    if (ARCHIVED_PATH_RE.test(location.pathname)) return true;
+    // Some builds route the page differently. The page's own heading is the
+    // stable signal then -- and it is what the fixture can show.
+    for (const heading of document.querySelectorAll('h1, h2, [role="heading"]')) {
+      if (heading.closest(`.${CLASS.ui}`)) continue;
+      if (!heading.getClientRects().length) continue;
+      if (ARCHIVED_HEADING_RE.test((heading.textContent || '').trim())) return true;
+    }
+    return false;
+  }
+
+  function archivedSearchBar() {
+    return document.getElementById('cpp-archived-search');
+  }
+
+  /** One link per class: the card's own title link, not a secondary action. */
+  function archivedClassLinks() {
+    const links = [];
+    const seen = new Set();
+    for (const a of document.querySelectorAll('a[href]')) {
+      if (a.closest(`.${CLASS.ui}`)) continue;
+      // The left rail's class list also links to /c/<id>, but it is navigation,
+      // not an archived-class card. Collapsed rail links have no box at all, so
+      // require a real card-sized box as well.
+      if (a.closest('nav, [role="navigation"], [role="menu"], [role="menubar"], [role="tree"]')) continue;
+      if (a.getAttribute('aria-hidden') === 'true') continue;
+      const box = a.getBoundingClientRect();
+      if (box.width < 1 || box.height < 1) continue;
+      const path = linkPath(a);
+      if (!path || !ARCHIVED_CLASS_LINK_RE.test(path)) continue;
+      if (seen.has(path)) continue;
+      seen.add(path);
+      links.push(a);
+    }
+    return links;
+  }
+
+  /**
+   * The card each class link belongs to: the largest ancestor that holds only
+   * that class. Walking on into a box with another class in it would hide the
+   * whole list for a query that matches one card.
+   */
+  function archivedClassCards(links) {
+    const cards = new Set();
+    for (const link of links) {
+      let node = link;
+      while (node.parentElement && node.parentElement !== document.body) {
+        const parent = node.parentElement;
+        const sharesBox = links.some(
+          (other) => other !== link && parent.contains(other) && !node.contains(other)
+        );
+        if (sharesBox) break;
+        node = parent;
+      }
+      cards.add(node);
+    }
+    return Array.from(cards).filter(
+      (card) => !Array.from(cards).some((other) => other !== card && card.contains(other))
+    );
+  }
+
+  /** The class's title only -- never the card's period, teacher or date. */
+  function archivedClassTitle(card, link) {
+    const heading = card.querySelector(
+      '[role="heading"], h1, h2, h3, h4, h5, h6'
+    );
+    return normalizeQuery(((heading || link || {}).textContent) || '');
+  }
+
+  function clearArchivedFilter() {
+    for (const el of Array.from(document.querySelectorAll(`.${CLASS.archivedHidden}`))) {
+      el.classList.remove(CLASS.archivedHidden);
+    }
+    archivedMatches = 0;
+  }
+
+  function applyArchivedSearch() {
+    clearArchivedFilter();
+    const query = normalizeQuery(archivedSearchRaw);
+    let matches = 0;
+    if (query) {
+      const links = archivedClassLinks();
+      for (const card of archivedClassCards(links)) {
+        const link = card.matches && card.matches('a[href]') ? card : card.querySelector('a[href]');
+        const title = archivedClassTitle(card, link);
+        if (title.includes(query)) matches++;
+        else card.classList.add(CLASS.archivedHidden);
+      }
+    }
+    archivedMatches = matches;
+    updateSearchBarChrome(archivedSearchBar(), matches, !!query, 'class');
+  }
+
+  function setArchivedSearch(value) {
+    archivedSearchRaw = value;
+    applyArchivedSearch();
+  }
+
+  function ensureArchivedSearch() {
+    if (!document.body) return null;
+    let island = archivedIslandEl && archivedIslandEl.isConnected
+      ? archivedIslandEl
+      : document.getElementById('cpp-archived-island');
+    if (!island) {
+      island = document.createElement('div');
+      island.id = 'cpp-archived-island';
+      island.className = `cpp-ui ${CLASS.archivedIsland}`;
+      island.setAttribute('role', 'group');
+      island.setAttribute('aria-label', 'Search archived classes');
+
+      const bar = buildSearchBar({
+        id: 'cpp-archived-search',
+        placeholder: 'Search archived classes',
+        label: 'Search archived classes',
+        className: 'cpp-search-archived',
+      });
+      wireSearchBar(bar, setArchivedSearch);
+      island.appendChild(bar);
+      document.body.appendChild(island);
+    }
+    archivedIslandEl = island;
+
+    // The page's own top bar is fixed over the window. The island is centred
+    // inside that bar, in its empty middle, so it never covers the class cards
+    // below. Without a fixed bar it falls back to a small top inset.
+    const barBottom = archivedTopInset();
+    const islandHeight = island.offsetHeight || 50;
+    const top = barBottom > islandHeight + 8
+      ? `${Math.max(8, Math.round((barBottom - islandHeight) / 2))}px`
+      : `${Math.max(12, barBottom + 12)}px`;
+    if (island.style.top !== top) island.style.top = top;
+
+    const bar = archivedSearchBar();
+    if (bar) {
+      const input = bar.querySelector('.cpp-search-input');
+      if (input && input.value !== archivedSearchRaw) input.value = archivedSearchRaw;
+    }
+    // Cards can arrive after the first scan. Re-apply the query to whatever is
+    // on the page now instead of leaving a stale filter behind.
+    if (archivedSearchRaw) applyArchivedSearch();
+    return island;
+  }
+
+  function removeArchivedSearch() {
+    const island = document.getElementById('cpp-archived-island');
+    if (island) island.remove();
+    archivedIslandEl = null;
+    archivedSearchRaw = '';
+    clearArchivedFilter();
   }
 
   // ── Create > Reuse post search ──
@@ -4915,9 +5404,23 @@
       const origScroll = el.scrollIntoView;
       el.focus = () => {};
       el.scrollIntoView = () => {};
-      const opts = { bubbles: true, cancelable: true, view: window };
-      el.dispatchEvent(new PointerEvent('pointerdown', opts));
-      el.dispatchEvent(new PointerEvent('pointerup', opts));
+      const rect = el.getBoundingClientRect();
+      const opts = {
+        bubbles: true,
+        cancelable: true,
+        view: window,
+        button: 0,
+        clientX: rect.left + Math.min(rect.width / 2, 24),
+        clientY: rect.top + rect.height / 2,
+      };
+      el.dispatchEvent(
+        new PointerEvent('pointerdown', { ...opts, pointerId: 1, isPrimary: true, buttons: 1 })
+      );
+      el.dispatchEvent(new MouseEvent('mousedown', { ...opts, buttons: 1 }));
+      el.dispatchEvent(
+        new PointerEvent('pointerup', { ...opts, pointerId: 1, isPrimary: true, buttons: 0 })
+      );
+      el.dispatchEvent(new MouseEvent('mouseup', { ...opts, buttons: 0 }));
       el.dispatchEvent(new MouseEvent('click', opts));
       el.focus = origFocus;
       el.scrollIntoView = origScroll;
@@ -5888,13 +6391,18 @@
     // unrelated scan (or a page reload). ensureSortToggleButton() respects the
     // reverseButton switch, so this never resurrects a button the user turned
     // off.
-    if (onClassworkContent()) {
-      ensureSortToggleButton();
-      ensureSearchBar();
-    } else if (classworkToolbar()) {
-      // The other tabs draw their Calendar, Drive and settings buttons in the
-      // same header row; a control we leave behind there crowds them out.
-      removeClassworkToolbar();
+    if (isArchivedClassesView()) {
+      ensureArchivedSearch();
+    } else {
+      removeArchivedSearch();
+      if (onClassworkContent()) {
+        ensureSortToggleButton();
+        ensureSearchBar();
+      } else if (classworkToolbar()) {
+        // The other tabs draw their Calendar, Drive and settings buttons in the
+        // same header row; a control we leave behind there crowds them out.
+        removeClassworkToolbar();
+      }
     }
     // A dialog opened or grown through a style change only is not seen by the
     // MutationObserver, so the poll also checks for it.
@@ -6008,7 +6516,7 @@
     // While a load runs, each topic's pipeline refreshes that topic as its own
     // batches land, so a full pass here would only add layout work. Turning the
     // scroll areas off mid-load must still be applied at once, though.
-    if (isDragging || (isExpanding && scrollWindowsEnabled) || scan._running) return;
+    if (isDragging || potentialDrag || (isExpanding && scrollWindowsEnabled) || scan._running) return;
     const scanStartedAt = performance.now();
     scan._running = true;
     try {
@@ -6019,6 +6527,17 @@
         lastScanPath = location.pathname;
         expansionAttemptsByTopic.clear();
       }
+
+      // The archived-classes page is its own list, not Classwork: it gets the
+      // floating title search and nothing else.
+      if (isArchivedClassesView()) {
+        for (const container of Array.from(activeContainers)) teardown(container);
+        removeAllMoveControls();
+        removeClassworkToolbar();
+        ensureArchivedSearch();
+        return;
+      }
+      removeArchivedSearch();
 
       // The "To review" page has its own enhancement; its rows are not topic
       // posts and must never be turned into a 5-post scroll window.
@@ -6974,6 +7493,12 @@
     recenterAllTopics,
     ensureSortToggleButton,
     ensureSearchBar,
+    ensureCreateButton,
+    openCreateOptions,
+    ensureArchivedSearch,
+    applyArchivedSearch,
+    setArchivedSearch,
+    isArchivedClassesView,
     applyPostSearch,
     setPostSearch,
     clearPostSearch,

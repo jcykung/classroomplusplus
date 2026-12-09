@@ -29,12 +29,13 @@ Google LLC.
   (the mirror of this with Reverse order on). A topic lands there when its last batch arrives, even
   if you scrolled it while the rest of its posts were still coming, and again if Classroom
   re-renders the list.
-- **One toolbar at the top.** A search box, a **Collapse all** button, the **Reverse order** button
-  and, at the far right, a **Delete** button float together in one pill-shaped panel just under
-  Classroom's header row, so they never scroll away with the posts. The panel belongs to the **All topics** view: choosing a
-  single topic steps it aside, and choosing **All topics** brings it back. The row's own Calendar,
-  Drive and class-settings buttons keep their exact places, the panel tightens on narrow windows,
-  and it steps out of the way while a Classroom dialog is open.
+- **One toolbar at the top.** A blue **+**, a search box, a **Collapse all** button, the **Reverse
+  order** button and, at the far right, a **Delete** button float together in one pill-shaped panel
+  just under Classroom's header row, so they never scroll away with the posts. The **+** opens
+  Classroom's Create menu, and clicking it again closes the menu. The panel belongs to the **All
+  topics** view: choosing a single topic steps it aside, and choosing **All topics** brings it
+  back. The row's own Calendar, Drive and class-settings buttons keep their exact places, the
+  panel tightens on narrow windows, and it steps out of the way while a Classroom dialog is open.
 - **Delete posts in bulk.** **Delete** puts a checkbox beside every post. Tick one or more —
   shift-click to tick every post between the last one clicked and the one you shift-clicked — and
   the button turns red, with a **Cancel** button appearing on its left; clicking it opens a
@@ -49,14 +50,25 @@ Google LLC.
   same icon and following along when it becomes "Expand all".
 - **Search every post.** The search box filters all topics by post title and body. A topic with
   matches opens up so every match is on screen, topics without one are hidden, and the box counts
-  the matches; **×** or Esc puts everything back.
+  the matches; **×** or Esc puts everything back. A search typed during a drag waits until the
+  drop, so the list never reflows under the pointer; while a search is active, the per-topic
+  **View all** bars step aside because every match is already open.
 - **Move posts without dragging.** Hover a post for an up arrow, a down arrow and a topic dot in the
   space beside it. The arrows step the post one place (wrapping at the ends) with a slide animation;
   the dot opens a picker of the page's topics, in page order, so the post can be sent into another
   topic. The overlay takes the course's theme colour and never changes the page's own layout. It is
   shown on the All topics view, where the whole list is visible; choosing a single topic hides it.
+- **Drag past the five posts.** Dragging a post to the top or bottom edge of a 5-post window opens
+  that topic's **View all**, so Google's own drop line can reach every post in the topic. The topic
+  stays open after the drop; **View fewer** puts it back. Classroom rebuilds the list when a drag
+  starts, so the extension keeps its **View all** bar in place — and puts it back if Google removes
+  it — and the page no longer jumps as the drag begins.
 - **Editing stays visible.** Opening a post grows its scroll area by exactly the amount the post
   grew, so the whole post is visible.
+- **Search archived classes.** The **Archived Classes** page gets its own search island at the
+  top. It filters the class cards by title, keeping the matches and hiding the rest, with a count
+  beside the box; **×** or Esc brings every class back. The island sits in Classroom's top bar
+  above the cards, so it never covers one.
 - **Works in every class.** Enhancement is applied in any class, archived ones included. Entering
   Classwork never forces a page reload: the view mounts fresh, so its posts come from Classroom, and
   revisiting a class keeps its layout and does not fetch anything twice.
@@ -128,10 +140,11 @@ Runs every headless-Chrome fixture suite and prints PASS/FAIL for each assertion
 
 | Fixture | Covers |
 | --- | --- |
-| `tests/classwork-fixture.html` | Windows, centring on the most recent post, newer drafts, View all/fewer, collapse anchoring, loading labels, class switches, parked views, the feature switches, the move overlay, bulk select and delete |
+| `tests/classwork-fixture.html` | Windows, centring on the most recent post, newer drafts, View all/fewer, collapse anchoring, drag stability and edge expansion, loading labels, class switches, parked views, the feature switches, the move overlay, bulk select and delete |
 | `tests/to-review-fixture.html` | Bulk select, shift-range, select all, marking reviewed, the popup switch |
 | `tests/stream-fixture.html` | Class Stream is never enhanced; parked Classwork views keep their layout |
 | `tests/archived-classwork-fixture.html` | Archived class with no topics and no selected tab is still enhanced |
+| `tests/archived-classes-fixture.html` | The Archived Classes search island: title filtering, match count, clearing, and its top-bar placement |
 | `tests/interrupted-load-fixture.html` | A load paused by a tab switch resumes and finishes, with the next "View more" rendered late |
 | `tests/many-posts-fixture.html` | 12 topics × 50 posts: usable before any batch lands, a non-blocking status pill, no forced scroll, viewport-first loading, per-topic load timing, and every finished topic opening on its newest post |
 | `tests/inert-view-more-fixture.html` | A topic whose last batch leaves an enabled but inert "View more" button is retried once, not once per load run |
@@ -193,7 +206,7 @@ Submission copy, permission justifications, data-usage answers and the review ch
 | --- | --- |
 | `manifest.json` | Manifest V3 definition, permissions, CSP |
 | `background.js` | Content-script registration after access is granted, install/update lifecycle (defaults, welcome screen, changelog) |
-| `src/content.js` | All page behaviour: detection, 5-post windows, loading, To review bulk select |
+| `src/content.js` | All page behaviour: detection, Create menu, archived-class search, 5-post windows, loading, dragging, To review bulk select |
 | `src/content.css` | Scoped styles for the windows, toggles, overlay and To review UI |
 | `popup.html` / `popup.js` | The extension popup with the four switches |
 | `onboarding.html` / `onboarding.js` | Welcome screen |

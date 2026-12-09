@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Archived classes</title>
+<link rel="stylesheet" href="../src/content.css">
+<style>
+  body { font-family: Arial, sans-serif; margin: 0; padding: 0; }
+  main { max-width: 720px; margin: 0 auto; padding: 120px 16px 16px; }
+  .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0; padding: 0; list-style: none; }
+  .card { background: #f1f3f4; border-radius: 8px; padding: 12px; }
+  .card h3 { margin: 0 0 6px; font-size: 16px; }
+  .card a { color: #0b57d0; text-decoration: none; }
+  .card p { margin: 0; font-size: 12px; color: #5f6368; }
+  #results { white-space: pre-wrap; font-family: monospace; padding: 16px; font-size: 14px; }
+</style>
+</head>
+<body>
+<header id="app-bar" style="position:fixed; top:0; left:0; right:0; height:64px; background:#fff; border-bottom:1px solid #dadce0; z-index:1000;"></header>
+<main role="main">
+  <h1>Archived classes</h1>
+  <div class="cards" id="cards" role="list">
+    <div class="card" role="listitem" id="card-bio">
+      <h3><a href="https://classroom.google.com/c/ODg5NjA1NjY3MDg5">Biology 11</a></h3>
+      <p>Period 2 · Trimester 1</p>
+    </div>
+    <div class="card" role="listitem" id="card-history">
+      <h3><a href="https://classroom.google.com/c/ODc3MjQ4Njk3ODE2">World History</a></h3>
+      <p>Period 5 · Trimester 1</p>
+    </div>
+    <div class="card" role="listitem" id="card-chem">
+      <h3><a href="https://classroom.google.com/c/ODk3MjA1MjYwMTI0">Chemistry</a></h3>
+      <p>Period 2 · Trimester 2</p>
+    </div>
+  </div>
+</main>
+<div id="results">pending</div>
+<script src="../src/content.js"></script>
+<script>
+(function () {
+  const lines = [];
+  const ok = (name, cond, detail) => lines.push(`${cond ? 'PASS' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`);
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const waitFor = async (cond, timeout = 4000) => {
+    const start = Date.now();
+    while (Date.now() - start < timeout) {
+      if (cond()) return true;
+      await wait(50);
+    }
+    return cond();
+  };
+  const visible = (el) => !!el && el.getClientRects().length > 0 && getComputedStyle(el).display !== 'none';
+  const hidden = (el) => !visible(el);
+  const statusOf = (bar) => {
+    const s = bar && bar.querySelector('.cpp-search-status');
+    return s && !s.hidden ? s.textContent : '';
+  };
+
+  async function run() {
+    const api = window.__classroomPlusPlus;
+    ok('test hook exposed', !!api);
+    if (api) api.scan();
+    await waitFor(() => document.getElementById('cpp-archived-island'));
+    const island = document.getElementById('cpp-archived-island');
+    const bar = document.getElementById('cpp-archived-search');
+    const input = bar && bar.querySelector('.cpp-search-input');
+    const bio = document.getElementById('card-bio');
+    const history = document.getElementById('card-history');
+    const chem = document.getElementById('card-chem');
+
+    ok('the archived classes page is recognised', api && api.isArchivedClassesView() === true);
+    ok('an archived-classes search island appears', !!island && !!bar);
+    if (!island || !bar) {
+      document.getElementById('results').textContent = lines.join('\n') + '\n1 TEST(S) FAILED';
+      return;
+    }
+
+    const rect = island.getBoundingClientRect();
+    const appBar = document.getElementById('app-bar');
+    const appBarRect = appBar.getBoundingClientRect();
+    ok('the island floats fixed at the top middle of the page',
+      getComputedStyle(island).position === 'fixed' &&
+        Math.abs((rect.left + rect.right) / 2 - window.innerWidth / 2) <= 2 &&
+        rect.top >= 0,
+      `position=${getComputedStyle(island).position} center=${Math.round((rect.left + rect.right) / 2)} ` +
+        `window=${Math.round(window.innerWidth / 2)} top=${Math.round(rect.top)}`);
+    ok('the island sits inside the fixed top bar, not over the class cards',
+      rect.top >= 0 && rect.bottom <= appBarRect.bottom &&
+        rect.bottom <= bio.getBoundingClientRect().top,
+      `island ${Math.round(rect.top)}-${Math.round(rect.bottom)} ` +
+        `bar 0-${Math.round(appBarRect.bottom)} card top=${Math.round(bio.getBoundingClientRect().top)}`);
+    ok('the island is above the page UI',
+      Number(getComputedStyle(island).zIndex) >= 1000,
+      `z-index=${getComputedStyle(island).zIndex}`);
+    ok('the island is the element on top at its own centre',
+      (() => {
+        const el = document.elementFromPoint(
+          (rect.left + rect.right) / 2,
+          (rect.top + rect.bottom) / 2
+        );
+        return !!el && (island === el || island.contains(el));
+      })(),
+      (() => {
+        const el = document.elementFromPoint(
+          (rect.left + rect.right) / 2,
+          (rect.top + rect.bottom) / 2
+        );
+        return el ? `${el.tagName}.${el.className}` : 'none';
+      })());
+    ok('the island starts empty', !!input && input.value === '' && statusOf(bar) === '',
+      `value="${input && input.value}" status="${statusOf(bar)}"`);
+
+    if (input) {
+      input.value = 'bio';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    await waitFor(() => visible(bio) && hidden(history));
+    ok('typing narrows the archived classes by title',
+      visible(bio) && hidden(history) && hidden(chem),
+      [bio, history, chem].map((c) => (visible(c) ? 'shown' : 'hidden')).join(','));
+    ok('the island counts the matching classes', statusOf(bar) === '1 class', statusOf(bar));
+    ok('the island is not inside any class card',
+      !bio.contains(island) && island.parentElement === document.body);
+
+    // The card's period and term are not its title, so they must not match.
+    if (input) {
+      input.value = 'period';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    await waitFor(() => statusOf(bar) === 'No classes match');
+    ok('only class titles are searched, not the card details',
+      statusOf(bar) === 'No classes match' && hidden(bio) && hidden(history) && hidden(chem),
+      statusOf(bar));
+    ok('the island stays on screen when nothing matches', visible(island) && visible(bar));
+
+    const clear = bar.querySelector('.cpp-search-clear');
+    ok('the clear button is offered while searching', !!clear && !clear.hidden);
+    if (clear) clear.click();
+    await waitFor(() => visible(bio) && visible(history) && visible(chem));
+    ok('the X puts every archived class back',
+      visible(bio) && visible(history) && visible(chem) &&
+        !!input && input.value === '' && statusOf(bar) === '',
+      input && `value="${input.value}"`);
+
+    if (input) {
+      input.value = 'history';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    await waitFor(() => hidden(bio));
+    ok('a phrase in a class title finds that class',
+      visible(history) && hidden(bio) && hidden(chem));
+    if (input) input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await waitFor(() => visible(bio) && visible(chem));
+    ok('Escape leaves the search and restores every class',
+      visible(bio) && visible(history) && visible(chem) &&
+        input && input.value === '',
+      input && `value="${input.value}"`);
+
+    // Leaving the page takes the island with it.
+    const main = document.querySelector('main');
+    main.style.display = 'none';
+    api.scan();
+    const gone = await waitFor(() => !document.getElementById('cpp-archived-island'), 3000);
+    ok('leaving the archived classes page removes the island', gone);
+    main.style.display = '';
+
+    const failed = lines.filter((l) => l.startsWith('FAIL')).length;
+    lines.push(failed === 0 ? 'ALL TESTS PASSED' : `${failed} TEST(S) FAILED`);
+    document.getElementById('results').textContent = lines.join('\n');
+  }
+
+  if (document.readyState === 'complete') setTimeout(run, 600);
+  else window.addEventListener('load', () => setTimeout(run, 600));
+})();
+</script>
+</body>
+</html>

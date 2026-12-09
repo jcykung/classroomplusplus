@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Classroom++",
   "short_name": "Classroom++",
-  "version": "2.1.1",
+  "version": "2.2.0",
   "description": "Scrollable 5-post Classwork topics, post search, post mover, bulk delete, reuse-post search and To review bulk select.",
   "minimum_chrome_version": "116",
   "author": "Jonathan Kung",

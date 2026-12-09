@@ -11,7 +11,8 @@
   .post { height: 60px; background: #f1f3f4; border-radius: 8px; overflow: hidden; }
   .post a { display: block; padding: 6px 12px 0; color: #1a73e8; text-decoration: none; font-size: 14px; }
   .post-body { padding: 2px 12px 0; font-size: 12px; color: #3c4043; }
-  .stream-header-actions { display: flex; justify-content: flex-end; align-items: center; margin-bottom: 16px; }
+  .stream-header-actions { display: flex; justify-content: flex-end; align-items: center; margin-bottom: 16px; gap: 8px; }
+  #google-create { height: 36px; padding: 0 16px; border: 0; border-radius: 18px; background: #0b57d0; color: #fff; font: inherit; }
   /* Classroom's header row: the tab strip on the left, icon buttons on the right. */
   .KEDCCd { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px; border-bottom: 1px solid #dadce0; }
   .KEDCCd .gb7Jge { display: flex; gap: 16px; }
@@ -60,6 +61,7 @@
 </div>
 <div role="main">
   <div class="stream-header-actions">
+    <button id="google-create" type="button" aria-label="Create"><span>Create</span></button>
     <button id="google-collapse-all" type="button" aria-label="Collapse all topics">
       <span>Collapse all</span>
     </button>
@@ -75,6 +77,15 @@
   <section id="topic-misc" data-topic-id="1003">
     <h2>Homeroom</h2>
     <ol class="posts" id="list-misc" role="list"></ol>
+  </section>
+  <!-- A topic Classroom itself has collapsed: its posts are in the DOM but
+       out of sight until the topic's own accordion is opened. -->
+  <section id="topic-ocean" data-topic-id="1004">
+    <h2>Deep sea</h2>
+    <button id="ocean-accordion" type="button" jsname="ix0Hvc" aria-expanded="false">Deep sea</button>
+    <div id="ocean-body" style="display: none">
+      <ol class="posts" id="list-ocean" role="list"></ol>
+    </div>
   </section>
 </div>
 
@@ -147,6 +158,18 @@ fill('list-misc', [
   ['Club fair', 'Friday lunch'],
   ['Yearbook photos', 'Bring your best smile'],
 ]);
+fill('list-ocean', [
+  ['Abyssal zone notes', 'Pressure and darkness'],
+]);
+
+// Classroom's own topic accordion, collapsed to begin with.
+const oceanAccordion = document.getElementById('ocean-accordion');
+const oceanBody = document.getElementById('ocean-body');
+oceanAccordion.addEventListener('click', () => {
+  const open = oceanAccordion.getAttribute('aria-expanded') === 'true';
+  oceanAccordion.setAttribute('aria-expanded', String(!open));
+  oceanBody.style.display = open ? 'none' : '';
+});
 </script>
 <script src="../src/content.js"></script>
 <script>
@@ -214,6 +237,9 @@ fill('list-misc', [
     const toolbar = document.getElementById('cpp-toolbar');
     const bar = document.getElementById('cpp-search');
     const input = bar && bar.querySelector('.cpp-search-input');
+    const createBtn = document.getElementById('cpp-create');
+    const googleCreate = document.getElementById('google-create');
+    const oceanBtn = document.getElementById('ocean-accordion');
     const collapseProxy = document.getElementById('cpp-collapse-toggle');
     const reverseBtn = document.getElementById('cpp-sort-toggle');
     const selectBtn = document.getElementById('cpp-select-toggle');
@@ -258,6 +284,8 @@ fill('list-misc', [
       !!reverseBtn && !!toolbar && reverseBtn.parentElement === toolbar);
     ok('the toolbar panel holds the Delete button',
       !!selectBtn && !!toolbar && selectBtn.parentElement === toolbar);
+    ok('the toolbar panel holds a Create button',
+      !!createBtn && !!toolbar && createBtn.parentElement === toolbar);
     // The island is a pill, and so is every button in it.
     const radiusOf = (el) => (el ? getComputedStyle(el).borderTopLeftRadius : 'missing');
     ok('the island buttons are pills like the panel itself',
@@ -323,15 +351,99 @@ fill('list-misc', [
       reverseBtn && `hidden=${reverseLabelsHidden} title="${reverseBtn.title}"`);
     // Delete is the mode toggle, so it closes the row; Cancel joins it just
     // before, hidden until a post is ticked.
-    ok('the panel is search, Collapse all, Reverse order, Cancel, Delete',
+    ok('the panel is Create, search, Collapse all, Reverse order, Cancel, Delete',
       !!toolbar &&
-        toolbar.children.length === 5 &&
-        toolbar.children[0] === bar &&
-        toolbar.children[1] === collapseProxy &&
-        toolbar.children[2] === reverseBtn &&
-        toolbar.children[3] === document.getElementById('cpp-select-cancel') &&
-        toolbar.children[4] === selectBtn,
+        toolbar.children.length === 6 &&
+        toolbar.children[0] === createBtn &&
+        toolbar.children[1] === bar &&
+        toolbar.children[2] === collapseProxy &&
+        toolbar.children[3] === reverseBtn &&
+        toolbar.children[4] === document.getElementById('cpp-select-cancel') &&
+        toolbar.children[5] === selectBtn,
       toolbar ? Array.from(toolbar.children).map((c) => c.id).join(',') : 'missing');
+    // The Create options are one click away even at the bottom of a long topic.
+    ok('the Create button is the leftmost control in the island',
+      !!createBtn && !!toolbar && createBtn === toolbar.firstElementChild);
+    ok('the Create button is round and the same blue as Classroom\u2019s',
+      !!createBtn && !!googleCreate &&
+        (() => {
+          const r = createBtn.getBoundingClientRect();
+          return Math.round(r.width) === Math.round(r.height) && r.width >= 30;
+        })() &&
+        getComputedStyle(createBtn).backgroundColor ===
+          getComputedStyle(googleCreate).backgroundColor,
+      createBtn
+        ? `bg=${getComputedStyle(createBtn).backgroundColor} ` +
+          `google=${getComputedStyle(googleCreate).backgroundColor} ` +
+          `size=${Math.round(createBtn.getBoundingClientRect().width)}x` +
+          `${Math.round(createBtn.getBoundingClientRect().height)}`
+        : 'missing');
+    let createClicks = 0;
+    let createMenu = null;
+    if (googleCreate) {
+      googleCreate.addEventListener('click', () => {
+        createClicks++;
+        // Google's own Create button toggles its menu closed.
+        if (createMenu && createMenu.isConnected) {
+          createMenu.remove();
+          createMenu = null;
+          return;
+        }
+        // Classroom opens its Create menu against its own button.
+        createMenu = document.createElement('div');
+        createMenu.id = 'google-create-menu';
+        createMenu.setAttribute('role', 'menu');
+        createMenu.style.cssText =
+          'position:absolute; top:200px; left:20px; width:180px; height:120px; background:#fff;';
+        document.body.appendChild(createMenu);
+      });
+    }
+    // Classroom closes its Create menu on a click outside it.
+    document.addEventListener('click', (event) => {
+      if (!createMenu || !createMenu.isConnected) return;
+      if (createMenu.contains(event.target) || (createBtn && createBtn.contains(event.target)) ||
+          (googleCreate && googleCreate.contains(event.target))) return;
+      createMenu.remove();
+      createMenu = null;
+    });
+    // Classroom keeps a closed Create menu parked off screen. It must not be
+    // mistaken for an open menu, or the first press would only "close" it.
+    const staleMenu = document.createElement('div');
+    staleMenu.id = 'stale-create-menu';
+    staleMenu.setAttribute('role', 'menu');
+    staleMenu.style.cssText =
+      'position:absolute; left:0; top:-2000px; width:180px; height:120px;';
+    staleMenu.textContent = 'Assignment';
+    document.body.appendChild(staleMenu);
+    if (createBtn) createBtn.click();
+    ok('the island Create button opens Google\u2019s Create options',
+      createClicks === 1, `${createClicks} click(s)`);
+    await wait(260);
+    ok('the Create menu opens under the island button',
+      !!createMenu && !!createBtn &&
+        (() => {
+          const m = createMenu.getBoundingClientRect();
+          const b = createBtn.getBoundingClientRect();
+          return m.top >= b.bottom && m.top - b.bottom <= 12 &&
+            m.left >= b.left - 1 && m.left <= b.left + 8;
+        })(),
+      createMenu && createBtn
+        ? `menu ${Math.round(createMenu.getBoundingClientRect().left)},` +
+          `${Math.round(createMenu.getBoundingClientRect().top)} ` +
+          `button ${Math.round(createBtn.getBoundingClientRect().left)},` +
+          `${Math.round(createBtn.getBoundingClientRect().top)}`
+        : 'missing');
+    if (createBtn) createBtn.click();
+    await wait(260);
+    ok('a second press on + closes the Create menu',
+      createClicks === 1 && (!createMenu || !createMenu.isConnected),
+      `${createClicks} click(s), menu ${createMenu && createMenu.isConnected ? 'open' : 'closed'}`);
+    if (createBtn) createBtn.click();
+    await wait(260);
+    ok('a third press on + opens the Create menu again',
+      createClicks === 2 && !!createMenu && createMenu.isConnected,
+      `${createClicks} click(s), menu ${createMenu && createMenu.isConnected ? 'open' : 'closed'}`);
+    if (createMenu) createMenu.remove();
     ok('the Collapse all button mirrors Google\u2019s label',
       !!collapseProxy && collapseProxy.textContent.trim() === 'Collapse all',
       collapseProxy && collapseProxy.textContent.trim());
@@ -472,6 +584,25 @@ fill('list-misc', [
     await waitFor(() => visible(post('list-bio_0')));
     ok('Escape clears the search', !!input && input.value === '' && !document.querySelector('.cpp-search-hidden'),
       input && input.value);
+
+    // A topic Classroom has collapsed is opened for the search, so its match
+    // can be seen, and put back when the search ends.
+    if (input) typeInto(input, 'abyssal');
+    await waitFor(() => oceanBtn.getAttribute('aria-expanded') === 'true');
+    ok('a collapsed topic is opened while its post matches',
+      oceanBtn.getAttribute('aria-expanded') === 'true' &&
+        visible(oceanBody) && visible(post('list-ocean_0')),
+      `expanded=${oceanBtn.getAttribute('aria-expanded')} boxes=${oceanBody.getClientRects().length}`);
+    ok('the View all toggle is hidden while searching',
+      Array.from(document.querySelectorAll('.cpp-ui.cpp-controls')).every(hidden),
+      `${document.querySelectorAll('.cpp-ui.cpp-controls').length} control(s)`);
+    if (input) input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await waitFor(() => oceanBtn.getAttribute('aria-expanded') === 'false');
+    ok('leaving the search puts the collapsed topic back',
+      oceanBtn.getAttribute('aria-expanded') === 'false' && hidden(oceanBody));
+    ok('the View all toggle comes back after the search',
+      await waitFor(
+        () => Array.from(document.querySelectorAll('.cpp-ui.cpp-controls')).some(visible), 3000));
 
     // Classroom paints its header row in stages, so the island is measured as
     // the row settles instead of being pinned to whatever it was on first paint.

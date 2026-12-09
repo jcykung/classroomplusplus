@@ -53,24 +53,30 @@ CLASSWORK LAYOUT
   to the scroll areas: turn them off and Classwork keeps Google's own truncated lists, with each
   topic still behind "View more".
 • "View all" / "View fewer" expands a topic in place.
-• The search box, a "Collapse all" button, a "Reverse order" button that flips the order of
-  posts in every topic, and a "Select" button for deleting posts float together in one compact
-  panel just under Classroom's header row, clear of the tabs' own Calendar, Drive and
-  class-settings buttons. They act on the whole list, so they step aside for a single topic and
-  come back on "All topics".
+• A blue "+", the search box, a "Collapse all" button, a "Reverse order" button that flips the
+  order of posts in every topic, and a "Delete" button for removing posts float together in one
+  compact panel just under Classroom's header row, clear of the tabs' own Calendar, Drive and
+  class-settings buttons. The "+" opens Classroom's Create menu and closes it again. They act on
+  the whole list, so they step aside for a single topic and come back on "All topics".
 • Hover any post for an up arrow, a down arrow and a topic dot beside it: step the post up or
   down (the ends wrap around) or send it to another topic from the dot's picker, with a slide
   animation instead of dragging.
+• Drag a post to the top or bottom edge of a 5-post window to open that topic's "View all", so
+  the post can be dropped anywhere in the topic; the topic stays open after the drop and the
+  page stays still while dragging.
 • Every Classwork feature has its own switch — scroll areas, move overlay and the Reverse order
   button — so you can keep only the parts you want, in any combination. The Reverse order button
   and the hover mover work with the scroll areas off.
 • Opening a post to edit it grows its scroll area by the same amount, so the whole post
   stays visible.
-• Select puts a checkbox beside every post for deleting them in bulk: shift-click ticks a
-  continuous range, a red "Delete (N)" action asks for confirmation, and each post is deleted
-  through its own Classroom menu and confirmation. "Cancel" clears the ticks and leaves the mode.
+• The "Delete" button puts a checkbox beside every post for deleting them in bulk: shift-click
+  ticks a continuous range, a red "Delete (N)" action asks for confirmation, and each post is
+  deleted through its own Classroom menu and confirmation. "Cancel" clears the ticks and leaves
+  the mode.
 • Entering a class's Classwork never reloads the page — the view mounts fresh, so its posts
   load once — and coming back to that class keeps its layout and re-fetches nothing.
+• On the Archived Classes page, a search island at the top filters the class cards by title,
+  keeps a match count, and clears back to the full list.
 
 REUSE POST
 • Create > Reuse post has a search box of its own: filter your classes by name, then the

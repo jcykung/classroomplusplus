@@ -235,6 +235,45 @@
   border-radius: 999px !important;
 }
 
+/* Create: the blue + at the far left of the island. Its blue is copied from
+ * Classroom's own Create button at runtime; #0b57d0 is the fallback. */
+.cpp-create {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #0b57d0;
+  color: #ffffff;
+  cursor: pointer;
+  flex: none;
+  transition: filter 0.15s ease;
+}
+
+.cpp-create svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+  fill: currentColor;
+}
+
+.cpp-create:hover {
+  filter: brightness(0.92);
+}
+
+.cpp-create:focus-visible {
+  outline: 2px solid #0b57d0;
+  outline-offset: 2px;
+}
+
+.cpp-create[hidden] {
+  display: none !important;
+}
+
 /* Delete is the mode toggle: neutral while it waits, and the red destructive
  * action once a post is ticked. */
 .cpp-select-toggle.cpp-select-on {
@@ -482,6 +521,45 @@
   margin: 0 0 12px;
 }
 
+/* Archived classes: a floating island at the top middle of the page. It is
+ * fixed to the window so it stays put while the class list scrolls under it.
+ * Its top is measured at runtime so it sits below Classroom's fixed top bar;
+ * 20px is only the fallback before that measurement. The bar is drawn in the
+ * page's own stacking layer, so the island has to clear it. */
+.cpp-archived-island {
+  position: fixed;
+  top: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  width: min(360px, calc(100vw - 32px));
+  padding: 6px 8px;
+  border: 1px solid #dadce0;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 6px rgba(60, 64, 67, 0.3);
+}
+
+.cpp-archived-island[hidden] {
+  display: none !important;
+}
+
+.cpp-archived-island .cpp-search-bar {
+  flex: 1 1 auto;
+  width: auto;
+  max-width: none;
+  min-width: 0;
+  margin: 0;
+}
+
+/* Classes that do not match the archived-classes query. */
+.cpp-archived-hidden {
+  display: none !important;
+}
+
 /* In the Create > Reuse post dialog, above the chosen class's posts. */
 .cpp-search-dialog {
   flex: none;
@@ -672,6 +750,12 @@
 
 .cpp-search-hidden,
 .cpp-search-empty {
+  display: none !important;
+}
+
+/* While a post search runs, each topic already shows every match at once, so
+ * the per-topic "View all" toggle has nothing to do and is taken away. */
+body.cpp-post-search-active .cpp-ui.cpp-controls {
   display: none !important;
 }
 
